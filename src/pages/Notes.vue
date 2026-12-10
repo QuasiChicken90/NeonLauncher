@@ -121,7 +121,7 @@ onMounted(async () => {
 
 
 .Note:active {
-    opacity: 0.9;
+    filter: brightness(0.9);
 }
 
 .Note p {
@@ -137,6 +137,7 @@ onMounted(async () => {
 
 .Note .date {
     opacity: 0.7;
+    user-select: none;
 }
 
 </style>
