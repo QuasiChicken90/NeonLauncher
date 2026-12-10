@@ -1,0 +1,16 @@
+Beta 8 changes:
+10 December 2026
+
+-- Features/Changes
+Edit instance options now functional
+New theme
+
+-- Backend Changes 
+Furthur work for macOS and Linux
+Backend improvements
+
+-- Fixes 
+Launcher no longer hangs when a launch fails
+
+-- Known Issues
+None
