@@ -1,125 +1,122 @@
-const { app, BrowserWindow, ipcMain, protocol, net } = require("electron");
+const { app, BrowserWindow, ipcMain, protocol, net, shell } = require('electron');
 const path = require('path');
-const fs = require('fs');
+const fs = require('fs-extra');
+const get = require('lodash/get');
+const sanitizeFilename = require('sanitize-filename');
+const { format } = require('date-fns');
+const { customAlphabet } = require('nanoid');
 const { pathToFileURL } = require('url');
-const { exec } = require('node:child_process');
-const { Microsoft, Launch } = require("minecraft-java-core");
-const isDev = !app.isPackaged && !process.env.USE_DIST;
-const activeLaunches = new Map();
+const { spawn } = require('child_process');
 const { pipeline } = require('stream/promises');
 const { Readable } = require('stream');
-const { spawn } = require('child_process');
-const { createEngine } = require("@arcships/light-ocr");
-const crypto = require("crypto");
+const { Microsoft, Launch } = require('minecraft-java-core');
+const { createEngine } = require('@arcships/light-ocr');
 
-const DIRS = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaders' }
-const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg']);
-const allowDevTools = false
-const primaryFile = v => v.files.find(f => f.primary) ?? v.files[0]
+const IS_DEV = !app.isPackaged && !process.env.USE_DIST;
+const ALLOW_DEV_TOOLS = false;
+
+const INSTANCE_SUFFIX = '.instance';
+const NOTE_SUFFIX = '.note';
+const NOTE_ID_LENGTH = 32;
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg']);
+
+const RESOURCE_FOLDERS = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaders' };
+const CONTENT_FOLDERS = { mods: 'mods', packs: 'resourcepacks', shaders: 'shaders', worlds: 'saves' };
+
+const UPDATERS = {
+  win32: {
+    file: 'launcher_update.bat',
+    command: 'cmd.exe',
+    args: (file) => ['/d', '/s', '/c', `"${file}"`]
+  },
+  linux: { file: 'launcher_update_linux.sh', command: 'bash', args: (file) => [file] },
+  darwin: { file: 'launcher_update_mac.sh', command: 'bash', args: (file) => [file] }
+};
+
 const appDir = !app.isPackaged
   ? path.join(__dirname, '..')
   : process.env.PORTABLE_EXECUTABLE_DIR || path.dirname(process.execPath);
+const libraryRoot = path.join(appDir, 'Library');
 
-const libraryRoot = (() => {
-
-  if (!app.isPackaged) return path.join(__dirname, '..', 'Library');
-
-  if (process.env.PORTABLE_EXECUTABLE_DIR) {
-    return path.join(process.env.PORTABLE_EXECUTABLE_DIR, 'Library');
-  }
-
-  return path.join(path.dirname(process.execPath), 'Library');
-})();
-
-
-function resolveLib(p = '') {
-  const rel = String(p)
-    .replace(/\\/g, '/')
-    .replace(/^\/+/, '')
-    .replace(/^Library\//i, '');
-
-  const full = path.resolve(libraryRoot, rel);
-
-  if (full !== libraryRoot && !full.startsWith(libraryRoot + path.sep)) {
-    throw new Error('Path escapes Library: ' + p);
-  }
-
-  return full;
-}
-
-function generateNoteId() {
-
-    let id = "";
-    while (id.length < 64) {
-        id += crypto.randomInt(0, 10).toString();
-    }
-    return id;
-}
-
-function formatDate(date = new Date()) {
-    const yyyy = date.getFullYear();
-    const mm = String(date.getMonth() + 1).padStart(2, "0");
-    const dd = String(date.getDate()).padStart(2, "0");
-    return `${yyyy}/${mm}/${dd}`;
-}
-
-
+const runningInstances = new Map();
+const generateNoteId = customAlphabet('0123456789', NOTE_ID_LENGTH);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'library', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }
 ]);
 
+const errorMessage = (err) => err?.message || String(err);
+const stripSuffix = (name, suffix) => name.slice(0, -suffix.length);
+const libraryUrl = (...segments) => 'library://app/' + segments.map(encodeURIComponent).join('/');
 
-function runUpdater() {
-    const platform = process.platform;
+function resolveLibraryPath(inputPath = '') {
+  const relative = String(inputPath)
+    .replace(/\\/g, '/')
+    .replace(/^\/+/, '')
+    .replace(/^Library\//i, '');
+  const fullPath = path.resolve(libraryRoot, relative);
 
-    let updater;
-    let command;
-    let args;
+  if (fullPath !== libraryRoot && !fullPath.startsWith(libraryRoot + path.sep)) {
+    throw new Error('Path escapes Library: ' + inputPath);
+  }
+  return fullPath;
+}
 
-    switch (platform) {
-        case 'win32':
-            updater = path.join(appDir, 'launcher_update.bat');
+async function readDirOrEmpty(dir, options) {
+  try {
+    return await fs.readdir(dir, options);
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  }
+}
 
-            command = 'cmd.exe';
-            args = ['/d', '/s', '/c', `"${updater}"`];
-            break;
+function assertValidName(name) {
+  const isValid =
+    typeof name === 'string' &&
+    name.trim() === name &&
+    name !== '' &&
+    name === sanitizeFilename(name) &&
+    !name.endsWith('.');
+  if (!isValid) throw new Error('Invalid instance name.');
+  return name;
+}
 
-        case 'linux':
-            updater = path.join(appDir, 'launcher_update_linux.sh');
+const configPath = (fileName) => resolveLibraryPath(`Config/${fileName}`);
+const accountPath = () => configPath('account.json');
+const instancesRoot = () => resolveLibraryPath('Instances');
+const notesRoot = () => path.join(libraryRoot, 'Plugins', 'Notes');
 
-            command = 'bash';
-            args = [updater];
-            break;
+const instanceDir = (name) => path.join(instancesRoot(), `${assertValidName(name)}${INSTANCE_SUFFIX}`);
+const instanceInfoPath = (name) => path.join(instanceDir(name), 'Resources', 'InstanceInfo.json');
+const gameDirIn = (instanceRoot, name) => path.join(instanceRoot, 'Minecraft', 'instances', name);
+const gameDir = (name) => gameDirIn(instanceDir(name), name);
 
-        case 'darwin':
-            updater = path.join(appDir, 'launcher_update_mac.sh');
+function readInstanceInfo(name) {
+  const infoPath = instanceInfoPath(name);
+  if (!fs.existsSync(infoPath)) throw new Error('Instance not found.');
+  return fs.readJsonSync(infoPath);
+}
 
-            command = 'bash';
-            args = [updater];
-            break;
+const writeInstanceInfo = (name, info) => fs.writeJsonSync(instanceInfoPath(name), info, { spaces: 2 });
 
-        default:
-            throw new Error(`Unsupported platform: ${platform}`);
-    }
+function assertNotRunning(name) {
+  if (runningInstances.has(name)) throw new Error(`"${name}" is currently running.`);
+}
 
-    if (!fs.existsSync(updater)) {
-        throw new Error(`Updater script not found: ${updater}`);
-    }
+function renameGameDir(instanceRoot, oldName, newName) {
+  const oldDir = gameDirIn(instanceRoot, oldName);
+  if (fs.existsSync(oldDir)) fs.renameSync(oldDir, gameDirIn(instanceRoot, newName));
+}
 
-    if (platform !== 'win32') {
-        fs.chmodSync(updater, 0o755);
-    }
+function parseRam(input) {
+  const value = String(input).trim().toUpperCase();
+  const match = value.match(/^(\d+(?:\.\d+)?)([MG])$/);
+  if (!match) throw new Error('Use a format like 3G, 1.5G or 2048M.');
 
-    const child = spawn(command, args, {
-        cwd: appDir,
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-        windowsVerbatimArguments: platform === 'win32'
-    });
-
-    child.unref();
+  const megabytes = parseFloat(match[1]) * (match[2] === 'G' ? 1024 : 1);
+  if (megabytes < 512) throw new Error('Minimum is 512M.');
+  return value;
 }
 
 function createWindow() {
@@ -130,473 +127,85 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
-      devTools: allowDevTools,
+      devTools: ALLOW_DEV_TOOLS,
       nodeIntegration: false
     }
   });
+
   win.removeMenu();
   win.webContents.openDevTools({ mode: 'detach' });
-
-  win.webContents.on('did-fail-load', (e, code, desc, url) => {
-    console.error('LOAD FAILED:', code, desc, url);
+  win.webContents.on('did-fail-load', (event, code, description, url) => {
+    console.error('LOAD FAILED:', code, description, url);
   });
 
-  if (isDev) {
-    win.loadURL('http://localhost:5173');
-  } else {
-    win.loadFile(path.join(__dirname, '../dist/index.html'));
-  }
+  if (IS_DEV) win.loadURL('http://localhost:5173');
+  else win.loadFile(path.join(__dirname, '../dist/index.html'));
 }
 
 app.whenReady().then(() => {
-  console.log('libraryRoot:', libraryRoot, 'exists:', fs.existsSync(libraryRoot));
-
-    protocol.handle('library', async (request) => {
+  protocol.handle('library', async (request) => {
     try {
-        const { pathname } = new URL(request.url);
-        const filePath = resolveLib(decodeURIComponent(pathname), libraryRoot);
-        return await net.fetch(pathToFileURL(filePath).toString());
+      const { pathname } = new URL(request.url);
+      const filePath = resolveLibraryPath(decodeURIComponent(pathname));
+      return await net.fetch(pathToFileURL(filePath).toString());
     } catch (err) {
-        console.error('library:// error:', request.url, err.message);
-        return new Response('Not found', { status: 404 });
+      console.error('library:// error:', request.url, err.message);
+      return new Response('Not found', { status: 404 });
     }
-    });
+  });
 
   createWindow();
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow();
-    }
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  if (process.platform !== 'darwin') app.quit();
 });
-
-
-async function login() {
-  const mc = await new Microsoft().getAuth();
-
-  if (mc.error) {
-    console.log("Auth error:", mc.error);
-    return { error: mc.error };
-  }
-
-  fs.mkdirSync(resolveLib('Config'), { recursive: true });
-  fs.writeFileSync(
-    resolveLib('Config/account.json'),
-    JSON.stringify(mc, null, 4)
-  );
-
-  console.log("Logged in:", mc.name);
-  return mc;
-}
-
-ipcMain.handle('authenticate_login', async () => {
-  return await login();
-});
-
-function isLoggedIn() {
-  try {
-    const data = fs.readFileSync(resolveLib('Config/account.json'), 'utf8');
-
-    if (!data || data.trim() === "false") {
-      return false;
-    }
-    return true;
-  } catch (err) {
-    console.error(err);
-    return false;
-  }
-}
-
-ipcMain.handle('authenticate_isloggedin', async () => {
-  return isLoggedIn();
-});
-
-function getJsonData(file, keyPath) {
-  try {
-    const data = fs.readFileSync(resolveLib(file), 'utf8');
-    const json = JSON.parse(data);
-    return keyPath.split('.').reduce((obj, key) => obj?.[key], json);
-  } catch (err) {
-    console.error(err);
-    return null;
-  }
-}
-
-ipcMain.handle('getjsondata', async (event, file, keyPath) => {
-  return getJsonData(file, keyPath);
-});
-
-async function rmdirtree(target) {
-  try {
-    await fs.promises.rm(resolveLib(target), { recursive: true, force: true });
-    return true;
-  } catch (err) {
-    console.error(err);
-    return false;
-  }
-}
-
-ipcMain.handle('fs_rmdirtree', async (event, target) => {
-  return rmdirtree(target);
-});
-
-async function rmfile(target) {
-  try {
-    await fs.promises.rm(resolveLib(target));
-    return true;
-  } catch (err) {
-    console.error(err);
-    return false;
-  }
-}
-
-ipcMain.handle('fs_rmfile', async (event, target) => {
-  return rmfile(target);
-});
-
-
-async function getInstancesData() {
-  const library = resolveLib('Instances');
-  const instances = {};
-
-  if (!fs.existsSync(library)) return instances;
-
-  for (const dirName of fs.readdirSync(library)) {
-    if (!dirName.endsWith('.instance')) continue;
-
-    const instancePath = path.join(library, dirName);
-
-    if (!fs.statSync(instancePath).isDirectory()) continue;
-
-    const infoPath = path.join(instancePath, 'Resources', 'InstanceInfo.json');
-
-    if (!fs.existsSync(infoPath)) continue;
-
-    const info = JSON.parse(fs.readFileSync(infoPath, 'utf8'));
-
-    instances[dirName] = {
-      type: info.type,
-      version: info.version,
-      selected: info.selected,
-      name: info.name,
-      ram: info.ram,
-
-      icon: `library://app/Instances/${encodeURIComponent(dirName)}/Resources/icon.png`
-    };
-  }
-
-  return instances;
-}
-
-ipcMain.handle('library_getinstancedata', async () => {
-  return getInstancesData();
-});
-
-function createInstance(name, type, version) {
-  try {
-    const instancePath = resolveLib(`Instances/${name}.instance`);
-    const templatePath = resolveLib(`Instances/${type}.instancetemplate`);
-    const configPath = path.join(instancePath, 'Resources', 'InstanceInfo.json');
-
-    if (fs.existsSync(instancePath)) {
-      throw new Error(`Instance directory already exists: ${instancePath}. Not creating instance.`);
-    }
-
-    fs.cpSync(templatePath, instancePath, { recursive: true });
-
-    const iConfJsonObj = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-
-    iConfJsonObj.version = version;
-    iConfJsonObj.name = name;
-
-    fs.writeFileSync(configPath, JSON.stringify(iConfJsonObj, null, 2), 'utf8');
-
-    console.log('Written config:', fs.readFileSync(configPath, 'utf8'));
-    console.log('Version:', iConfJsonObj.version);
-    console.log('Name:', iConfJsonObj.name);
-    console.log('Completed');
-  } catch (err) {
-    console.error('Error:', err);
-  }
-}
-
-ipcMain.handle('library_createinstance', async (event, name, type, version) => {
-  createInstance(name, type, version);
-});
-
-function selectInstance(name) {
-  const instancesDir = resolveLib('Instances');
-
-  for (const dirName of fs.readdirSync(instancesDir)) {
-    if (!dirName.endsWith('.instance')) continue;
-
-    const infoPath = path.join(instancesDir, dirName, 'Resources', 'InstanceInfo.json');
-
-    if (!fs.existsSync(infoPath)) continue;
-
-    const info = JSON.parse(fs.readFileSync(infoPath, 'utf8'));
-    info.selected = info.name === name;
-
-    fs.writeFileSync(infoPath, JSON.stringify(info, null, 2), 'utf8');
-  }
-}
-
-ipcMain.handle('library_selectinstance', (event, name) => {
-  selectInstance(name);
-});
-
-ipcMain.handle('launch_instance', async (event, instanceName) => {
-  let instanceLauncher = null;
-  let launchRegistered = false;
-  let currentStage = 'Starting';
-
-  const sendProgress = (data) => {
-    if (!event.sender.isDestroyed()) {
-      event.sender.send('instance:progress', data);
-    }
-  };
-
-  const sendToRenderer = (channel, ...args) => {
-    if (!event.sender.isDestroyed()) {
-      event.sender.send(channel, instanceName, ...args);
-    }
-  };
-
-  const cleanup = () => {
-    if (activeLaunches.get(instanceName) === instanceLauncher) {
-      activeLaunches.delete(instanceName);
-    }
-
-    if (instanceLauncher) {
-      instanceLauncher.removeListener('close', onClose);
-      instanceLauncher.removeListener('error', onError);
-    }
-  };
-
-  function onError(err) {
-    sendToRenderer('instance:error', err?.message || String(err));
-    cleanup();
-  }
-
-  function onClose(code) {
-    sendToRenderer('instance:close', code);
-    cleanup();
-  }
-
-  try {
-    if (
-      typeof instanceName !== 'string' ||
-      !instanceName.trim() ||
-      instanceName !== path.basename(instanceName) ||
-      instanceName === '.' ||
-      instanceName === '..'
-    ) {
-      throw new Error('Invalid instance name.');
-    }
-
-    currentStage = 'Reading instance configuration';
-
-    const instancePath = path.join(libraryRoot, 'Instances', `${instanceName}.instance`);
-    const infoPath = path.join(instancePath, 'Resources', 'InstanceInfo.json');
-    const accountPath = path.join(libraryRoot, 'Config', 'account.json');
-    const minecraftPath = path.join(instancePath, 'Minecraft');
-
-    if (!fs.existsSync(infoPath)) {
-      throw new Error('InstanceInfo.json not found.');
-    }
-
-    if (!fs.existsSync(accountPath)) {
-      throw new Error('Microsoft account file not found. Sign in again.');
-    }
-
-    const instanceInfo = JSON.parse(fs.readFileSync(infoPath, 'utf8'));
-
-    const version = instanceInfo.version;
-    const type = String(instanceInfo.type || 'vanilla').toLowerCase().trim();
-    const ram = instanceInfo.ram || '4G';
-
-    if (!version || typeof version !== 'string') {
-      throw new Error('Invalid Minecraft version.');
-    }
-
-    currentStage = 'Refreshing Microsoft account';
-
-    let account = JSON.parse(fs.readFileSync(accountPath, 'utf8'));
-
-    if (!account?.refresh_token) {
-      throw new Error('No refresh token found. Sign in again.');
-    }
-
-    const refreshedAccount = await new Microsoft().refresh(account);
-
-    if (!refreshedAccount || refreshedAccount.error) {
-      throw new Error(refreshedAccount?.error || 'Microsoft authentication failed.');
-    }
-
-    account = refreshedAccount;
-
-    fs.writeFileSync(accountPath, JSON.stringify(account, null, 4), 'utf8');
-
-    const loader = type === 'vanilla'
-      ? { enable: false }
-      : { type, build: 'latest', enable: true };
-
-    fs.mkdirSync(minecraftPath, { recursive: true });
-
-    if (activeLaunches.has(instanceName)) {
-      throw new Error(`"${instanceName}" is already launching or running.`);
-    }
-
-    currentStage = 'Starting Minecraft';
-
-    instanceLauncher = new Launch();
-    activeLaunches.set(instanceName, instanceLauncher);
-    launchRegistered = true;
-
-    instanceLauncher.on('progress', (data, size) => {
-      const isObj = typeof data === 'object' && data !== null;
-      const progress = isObj ? data.progress : data;
-      const totalSize = isObj ? data.size : size;
-
-      const percent = Number(
-        (isObj
-          ? data.percent
-          : totalSize > 0
-            ? (progress / totalSize) * 100
-            : 0
-        ).toFixed(2)
-      );
-
-      sendProgress({ progress, size: totalSize, percent });
-    });
-
-    instanceLauncher.on('patch', (patch) => {
-      sendToRenderer('instance:patch', String(patch));
-    });
-
-    instanceLauncher.on('data', (line) => {
-      sendToRenderer('instance:data', String(line));
-    });
-
-    instanceLauncher.on('error', onError);
-    instanceLauncher.on('close', onClose);
-
-    const options = {
-      path: minecraftPath,
-      authenticator: account,
-      version,
-      instance: instanceName,
-      intelEnabledMac: true,
-      detached: true,
-      ignored: [
-        'config',
-        'logs',
-        'resourcepacks',
-        'options.txt',
-        'optionsof.txt'
-      ],
-      loader,
-      memory: { min: ram, max: ram }
-    };
-
-    sendProgress({ percent: 0 });
-
-    await instanceLauncher.Launch(options);
-
-    return {
-      success: true,
-      instanceName,
-      version,
-      type,
-      ram,
-      minecraftPath
-    };
-  } catch (err) {
-    if (launchRegistered && instanceLauncher) {
-      if (activeLaunches.get(instanceName) === instanceLauncher) {
-        activeLaunches.delete(instanceName);
-      }
-
-      for (const name of ['progress', 'patch', 'data', 'error', 'close']) {
-        instanceLauncher.removeAllListeners(name);
-      }
-    }
-
-    sendToRenderer('instance:error', err?.message || String(err));
-
-    return {
-      success: false,
-      instanceName,
-      stage: currentStage,
-      error: err?.message || String(err)
-    };
-  }
-});
-
-
-ipcMain.handle('fs_getusedstorage', async () => {
-  try {
-    const { default: getFolderSize } = await import('get-folder-size');
-    const size = await getFolderSize.loose(libraryRoot);
-    return size / (1024 ** 3);
-  } catch (err) {
-    console.error('Failed to get folder size:', err);
-    return 0;
-  }
-});
-
-ipcMain.handle('launcher_newuser', () => {
-  const configDir = resolveLib('Config');
-  const configPath = path.join(configDir, 'configuration_setup.json');
-
-  if (fs.existsSync(configPath)) {
-    return true;
-  }
-
-  const formattedDate = new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit'
-  }).format(new Date());
-
-  fs.mkdirSync(configDir, { recursive: true });
-  fs.writeFileSync(configPath, JSON.stringify({ setup_dateComplete: formattedDate }));
-  return false;
-});
-
 
 async function downloadUpdate(url, onProgress) {
+  const destination = path.join(appDir, 'update.zip');
+  const partialFile = `${destination}.part`;
 
-  const dest = path.join(appDir, 'update.zip');
-  const tmp = dest + '.part';
+  const response = await net.fetch(url);
+  if (!response.ok || !response.body) throw new Error(`Download failed: HTTP ${response.status}`);
 
-  const res = await net.fetch(url);          
-  if (!res.ok || !res.body) throw new Error(`Download failed: HTTP ${res.status}`);
+  const totalBytes = Number(response.headers.get('content-length')) || 0;
+  let receivedBytes = 0;
 
-  const total = Number(res.headers.get('content-length')) || 0;
-  let received = 0;
-
-  const source = Readable.fromWeb(res.body);
+  const source = Readable.fromWeb(response.body);
   source.on('data', (chunk) => {
-    received += chunk.length;
-    if (total && onProgress) onProgress(received / total * 100);
+    receivedBytes += chunk.length;
+    if (totalBytes) onProgress((receivedBytes / totalBytes) * 100);
   });
 
   try {
-    await pipeline(source, fs.createWriteStream(tmp));
-    fs.renameSync(tmp, dest);               
+    await pipeline(source, fs.createWriteStream(partialFile));
+    await fs.move(partialFile, destination, { overwrite: true });
   } catch (err) {
-    fs.rmSync(tmp, { force: true });
+    await fs.remove(partialFile);
     throw err;
   }
-  return dest;
+  return destination;
+}
+
+function runUpdater() {
+  const updater = UPDATERS[process.platform];
+  if (!updater) throw new Error(`Unsupported platform: ${process.platform}`);
+
+  const scriptPath = path.join(appDir, updater.file);
+  if (!fs.existsSync(scriptPath)) throw new Error(`Updater script not found: ${scriptPath}`);
+  if (process.platform !== 'win32') fs.chmodSync(scriptPath, 0o755);
+
+  spawn(updater.command, updater.args(scriptPath), {
+    cwd: appDir,
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+    windowsVerbatimArguments: process.platform === 'win32'
+  }).unref();
 }
 
 ipcMain.handle('update_download', async (event, url) => {
@@ -604,308 +213,528 @@ ipcMain.handle('update_download', async (event, url) => {
     const file = await downloadUpdate(url, (percent) => {
       if (!event.sender.isDestroyed()) event.sender.send('update:progress', percent);
     });
-
     runUpdater();
-    setTimeout(() => app.quit(), 500);  
-
+    setTimeout(() => app.quit(), 500);
     return { success: true, file };
   } catch (err) {
     return { success: false, error: err.message };
   }
 });
 
-async function modrinth(endpoint) {
-  const res = await fetch(`https://api.modrinth.com/v2${endpoint}`, {
-    headers: { 'User-Agent': 'neonlauncher' }
-  })
-  if (!res.ok) throw new Error(`Modrinth request failed (${res.status})`)
-  return res.json()
+ipcMain.handle('authenticate_login', async () => {
+  const account = await new Microsoft().getAuth();
+  if (account.error) {
+    console.log('Auth error:', account.error);
+    return { error: account.error };
+  }
+
+  fs.outputJsonSync(accountPath(), account, { spaces: 4 });
+  console.log('Logged in:', account.name);
+  return account;
+});
+
+ipcMain.handle('authenticate_isloggedin', () => {
+  try {
+    const content = fs.readFileSync(accountPath(), 'utf8').trim();
+    return content !== '' && content !== 'false';
+  } catch (err) {
+    console.error(err);
+    return false;
+  }
+});
+
+ipcMain.handle('getjsondata', (event, file, keyPath) => {
+  try {
+    return get(fs.readJsonSync(resolveLibraryPath(file)), keyPath, null);
+  } catch (err) {
+    console.error(err);
+    return null;
+  }
+});
+
+async function removeFromLibrary(target) {
+  try {
+    await fs.remove(resolveLibraryPath(target));
+    return true;
+  } catch (err) {
+    console.error(err);
+    return false;
+  }
 }
 
-async function downloadFile(file, dir) {
-  await fs.promises.mkdir(dir, { recursive: true })
+ipcMain.handle('fs_rmdirtree', (event, target) => removeFromLibrary(target));
+ipcMain.handle('fs_rmfile', (event, target) => removeFromLibrary(target));
 
-  const dest = path.join(dir, path.basename(file.filename))
-  if (fs.existsSync(dest)) return file.filename 
+ipcMain.handle('fs_getusedstorage', async () => {
+  try {
+    const { default: getFolderSize } = await import('get-folder-size');
+    const bytes = await getFolderSize.loose(libraryRoot);
+    return bytes / 1024 ** 3;
+  } catch (err) {
+    console.error('Failed to get folder size:', err);
+    return 0;
+  }
+});
 
-  const res = await fetch(file.url)
-  if (!res.ok) throw new Error(`Download failed for ${file.filename} (${res.status})`)
+ipcMain.handle('opendir', () => shell.openPath(libraryRoot));
 
-  await fs.promises.writeFile(dest, Buffer.from(await res.arrayBuffer()))
-  return file.filename
+ipcMain.handle('launcher_newuser', () => {
+  const setupPath = configPath('configuration_setup.json');
+  if (fs.existsSync(setupPath)) return true;
+
+  fs.outputJsonSync(setupPath, { setup_dateComplete: format(new Date(), 'MM/dd/yyyy') });
+  return false;
+});
+
+ipcMain.handle('launcher_settheme', (event, theme) => {
+  try {
+    const settingsPath = configPath('configuration.json');
+    const settings = fs.pathExistsSync(settingsPath) ? fs.readJsonSync(settingsPath) : {};
+    fs.outputJsonSync(settingsPath, { ...settings, theme }, { spaces: 4 });
+    return { success: true };
+  } catch (err) {
+    console.error('Failed to save theme:', err);
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('launcher_gettheme', () => {
+  try {
+    return fs.readJsonSync(configPath('configuration.json')).theme ?? 1;
+  } catch (err) {
+    console.error('Failed to load theme:', err);
+    return 1;
+  }
+});
+
+function listInstanceDirNames() {
+  return fs.existsSync(instancesRoot())
+    ? fs.readdirSync(instancesRoot()).filter((name) => name.endsWith(INSTANCE_SUFFIX))
+    : [];
 }
 
+ipcMain.handle('library_getinstancedata', () => {
+  const instances = {};
 
-async function installDependencies(version, info, modsDir, seen, installed) {
-  const t = info.type.toLowerCase()
-  const loaders = t === 'quilt' ? ['quilt', 'fabric'] : [t]
+  for (const dirName of listInstanceDirNames()) {
+    const infoPath = path.join(instancesRoot(), dirName, 'Resources', 'InstanceInfo.json');
+    if (!fs.existsSync(infoPath)) continue;
 
-  for (const dep of version.dependencies ?? []) {
-    if (dep.dependency_type !== 'required' || !dep.project_id) continue
-    if (seen.has(dep.project_id)) continue
-    seen.add(dep.project_id)
+    const { type, version, selected, name, ram } = fs.readJsonSync(infoPath);
+    instances[dirName] = {
+      type,
+      version,
+      selected,
+      name,
+      ram,
+      icon: libraryUrl('Instances', dirName, 'Resources', 'icon.png')
+    };
+  }
+  return instances;
+});
 
-    let depVersion
+ipcMain.handle('library_createinstance', (event, name, type, version) => {
+  try {
+    const targetDir = path.join(instancesRoot(), `${name}${INSTANCE_SUFFIX}`);
+    const templateDir = path.join(instancesRoot(), `${type}.instancetemplate`);
 
-    if (dep.version_id) {
-      depVersion = await modrinth(`/version/${dep.version_id}`)
-    } else {
-      const list = await modrinth(
-        `/project/${dep.project_id}/version` +
-        `?loaders=${encodeURIComponent(JSON.stringify(loaders))}` +
-        `&game_versions=${encodeURIComponent(JSON.stringify([info.version]))}`
-      )
-      depVersion = list[0]
+    if (fs.existsSync(targetDir)) {
+      throw new Error(`Instance directory already exists: ${targetDir}. Not creating instance.`);
     }
 
-    if (!depVersion) continue 
+    fs.copySync(templateDir, targetDir);
 
-    installed.push(await downloadFile(primaryFile(depVersion), modsDir))
-    await installDependencies(depVersion, info, modsDir, seen, installed)
+    const infoPath = path.join(targetDir, 'Resources', 'InstanceInfo.json');
+    const info = { ...fs.readJsonSync(infoPath), version, name };
+    fs.writeJsonSync(infoPath, info, { spaces: 2 });
+
+    console.log('Created instance:', info);
+  } catch (err) {
+    console.error('Error:', err);
+  }
+});
+
+ipcMain.handle('library_selectinstance', (event, name) => {
+  for (const dirName of listInstanceDirNames()) {
+    const infoPath = path.join(instancesRoot(), dirName, 'Resources', 'InstanceInfo.json');
+    if (!fs.existsSync(infoPath)) continue;
+
+    const info = fs.readJsonSync(infoPath);
+    info.selected = info.name === name;
+    fs.writeJsonSync(infoPath, info, { spaces: 2 });
+  }
+});
+
+function buildLoader(type) {
+  return type === 'vanilla' ? { enable: false } : { type, build: 'latest', enable: true };
+}
+
+function toProgressPayload(data, size) {
+  const isObject = typeof data === 'object' && data !== null;
+  const progress = isObject ? data.progress : data;
+  const total = isObject ? data.size : size;
+  const percent = isObject ? data.percent : total > 0 ? (progress / total) * 100 : 0;
+
+  return { progress, size: total, percent: Number(percent.toFixed(2)) };
+}
+
+ipcMain.handle('launch_instance', async (event, instanceName) => {
+  let launcher = null;
+  let stage = 'Starting';
+
+  const sendProgress = (data) => {
+    if (!event.sender.isDestroyed()) event.sender.send('instance:progress', data);
+  };
+
+  const sendEvent = (channel, ...args) => {
+    if (!event.sender.isDestroyed()) event.sender.send(channel, instanceName, ...args);
+  };
+
+  const release = () => {
+    if (launcher && runningInstances.get(instanceName) === launcher) {
+      runningInstances.delete(instanceName);
+    }
+  };
+
+  try {
+    assertValidName(instanceName);
+
+    stage = 'Reading instance configuration';
+    const instancePath = instanceDir(instanceName);
+    const minecraftPath = path.join(instancePath, 'Minecraft');
+    const infoPath = path.join(instancePath, 'Resources', 'InstanceInfo.json');
+
+    if (!fs.existsSync(infoPath)) throw new Error('InstanceInfo.json not found.');
+    if (!fs.existsSync(accountPath())) throw new Error('Microsoft account file not found. Sign in again.');
+
+    const { version, type: rawType, ram: rawRam } = fs.readJsonSync(infoPath);
+    const type = String(rawType || 'vanilla').toLowerCase().trim();
+    const ram = rawRam || '4G';
+    if (!version || typeof version !== 'string') throw new Error('Invalid Minecraft version.');
+
+    stage = 'Refreshing Microsoft account';
+    const savedAccount = fs.readJsonSync(accountPath());
+    if (!savedAccount?.refresh_token) throw new Error('No refresh token found. Sign in again.');
+
+    const account = await new Microsoft().refresh(savedAccount);
+    if (!account || account.error) throw new Error(account?.error || 'Microsoft authentication failed.');
+    fs.writeJsonSync(accountPath(), account, { spaces: 4 });
+
+    fs.ensureDirSync(minecraftPath);
+    if (runningInstances.has(instanceName)) {
+      throw new Error(`"${instanceName}" is already launching or running.`);
+    }
+
+    stage = 'Starting Minecraft';
+    launcher = new Launch();
+    runningInstances.set(instanceName, launcher);
+
+    launcher.on('progress', (data, size) => sendProgress(toProgressPayload(data, size)));
+    launcher.on('patch', (patch) => sendEvent('instance:patch', String(patch)));
+    launcher.on('data', (line) => sendEvent('instance:data', String(line)));
+    launcher.on('error', (err) => {
+      sendEvent('instance:error', errorMessage(err));
+      release();
+    });
+    launcher.on('close', (code) => {
+      sendEvent('instance:close', code);
+      release();
+    });
+
+    sendProgress({ percent: 0 });
+
+    await launcher.Launch({
+      path: minecraftPath,
+      authenticator: account,
+      version,
+      instance: instanceName,
+      intelEnabledMac: true,
+      detached: true,
+      ignored: ['config', 'logs', 'resourcepacks', 'options.txt', 'optionsof.txt'],
+      loader: buildLoader(type),
+      memory: { min: ram, max: ram }
+    });
+
+    return { success: true, instanceName, version, type, ram, minecraftPath };
+  } catch (err) {
+    release();
+    launcher?.removeAllListeners();
+    sendEvent('instance:error', errorMessage(err));
+    return { success: false, instanceName, stage, error: errorMessage(err) };
+  }
+});
+
+ipcMain.handle('instance_getinfo', (event, name) => {
+  const info = readInstanceInfo(name);
+  return {
+    name: info.name ?? name,
+    type: info.type ?? 'Unknown',
+    version: info.version ?? 'Unknown',
+    ram: info.ram ?? '4G',
+    template: info.templateVersion ?? info.template ?? 'Unknown',
+    created: format(fs.statSync(instanceDir(name)).birthtime, 'yyyy/MM/dd')
+  };
+});
+
+ipcMain.handle('instance_openfolder', async (event, name) => {
+  const error = await shell.openPath(instanceDir(name));
+  if (error) throw new Error(error);
+  return true;
+});
+
+ipcMain.handle('instance_setram', (event, name, ram) => {
+  const value = parseRam(ram);
+  writeInstanceInfo(name, { ...readInstanceInfo(name), ram: value });
+  return value;
+});
+
+ipcMain.handle('instance_rename', (event, oldName, newName) => {
+  assertValidName(oldName);
+  assertValidName(newName);
+  assertNotRunning(oldName);
+  if (oldName === newName) return newName;
+
+  const newDir = instanceDir(newName);
+  if (fs.existsSync(newDir)) throw new Error(`An instance named "${newName}" already exists.`);
+
+  fs.renameSync(instanceDir(oldName), newDir);
+  renameGameDir(newDir, oldName, newName);
+  writeInstanceInfo(newName, { ...readInstanceInfo(newName), name: newName });
+  return newName;
+});
+
+ipcMain.handle('instance_duplicate', (event, name) => {
+  assertNotRunning(name);
+
+  let copyName = `${name} copy`;
+  for (let i = 2; fs.existsSync(instanceDir(copyName)); i++) copyName = `${name} copy ${i}`;
+
+  const copyDir = instanceDir(copyName);
+  fs.copySync(instanceDir(name), copyDir);
+  renameGameDir(copyDir, name, copyName);
+  writeInstanceInfo(copyName, { ...readInstanceInfo(copyName), name: copyName, selected: false });
+  return copyName;
+});
+
+ipcMain.handle('instance_delete', async (event, name) => {
+  assertNotRunning(name);
+  await fs.remove(instanceDir(name));
+  return true;
+});
+
+function contentDir(name, kind) {
+  const folder = CONTENT_FOLDERS[kind];
+  if (!folder) throw new Error('Unknown content type.');
+  return path.join(gameDir(name), folder);
+}
+
+function contentPath(name, kind, file) {
+  if (typeof file !== 'string' || file !== path.basename(file)) throw new Error('Invalid file name.');
+  return path.join(contentDir(name, kind), file);
+}
+
+ipcMain.handle('instance_listcontent', async (event, name, kind) => {
+  const dir = contentDir(name, kind);
+  const entries = await readDirOrEmpty(dir, { withFileTypes: true });
+
+  const items = [];
+  for (const entry of entries) {
+    const hidden = kind === 'worlds' ? !entry.isDirectory() : entry.name.startsWith('.');
+    if (hidden) continue;
+
+    items.push({
+      file: entry.name,
+      title: entry.name.replace(/\.disabled$/, ''),
+      enabled: !entry.name.endsWith('.disabled'),
+      isDir: entry.isDirectory(),
+      size: entry.isFile() ? (await fs.stat(path.join(dir, entry.name))).size : null
+    });
+  }
+  return items.sort((a, b) => a.title.localeCompare(b.title));
+});
+
+ipcMain.handle('instance_togglecontent', async (event, name, kind, file) => {
+  if (kind === 'worlds') throw new Error('Worlds cannot be disabled.');
+
+  const currentPath = contentPath(name, kind, file);
+  const newPath = file.endsWith('.disabled')
+    ? stripSuffix(currentPath, '.disabled')
+    : `${currentPath}.disabled`;
+
+  await fs.move(currentPath, newPath);
+  return path.basename(newPath);
+});
+
+ipcMain.handle('instance_deletecontent', async (event, name, kind, file) => {
+  await fs.remove(contentPath(name, kind, file));
+  return true;
+});
+
+async function fetchModrinth(endpoint) {
+  const response = await fetch(`https://api.modrinth.com/v2${endpoint}`, {
+    headers: { 'User-Agent': 'neonlauncher' }
+  });
+  if (!response.ok) throw new Error(`Modrinth request failed (${response.status})`);
+  return response.json();
+}
+
+const primaryFile = (version) => version.files.find((file) => file.primary) ?? version.files[0];
+
+async function downloadFile(file, dir) {
+  const destination = path.join(dir, path.basename(file.filename));
+  if (fs.existsSync(destination)) return file.filename;
+
+  const response = await fetch(file.url);
+  if (!response.ok) throw new Error(`Download failed for ${file.filename} (${response.status})`);
+
+  await fs.outputFile(destination, Buffer.from(await response.arrayBuffer()));
+  return file.filename;
+}
+
+async function findDependencyVersion(dependency, loaders, gameVersion) {
+  if (dependency.version_id) return fetchModrinth(`/version/${dependency.version_id}`);
+
+  const versions = await fetchModrinth(
+    `/project/${dependency.project_id}/version` +
+      `?loaders=${encodeURIComponent(JSON.stringify(loaders))}` +
+      `&game_versions=${encodeURIComponent(JSON.stringify([gameVersion]))}`
+  );
+  return versions[0];
+}
+
+async function installDependencies(version, info, modsDir, seenProjects, installedFiles) {
+  const loader = info.type.toLowerCase();
+  const loaders = loader === 'quilt' ? ['quilt', 'fabric'] : [loader];
+
+  for (const dependency of version.dependencies ?? []) {
+    if (dependency.dependency_type !== 'required' || !dependency.project_id) continue;
+    if (seenProjects.has(dependency.project_id)) continue;
+    seenProjects.add(dependency.project_id);
+
+    const dependencyVersion = await findDependencyVersion(dependency, loaders, info.version);
+    if (!dependencyVersion) continue;
+
+    installedFiles.push(await downloadFile(primaryFile(dependencyVersion), modsDir));
+    await installDependencies(dependencyVersion, info, modsDir, seenProjects, installedFiles);
   }
 }
 
 ipcMain.handle('install_resource', async (event, url, instance, type) => {
-  const folder = DIRS[type]
-
-  if (path.basename(instance) !== instance || !instance.endsWith('.instance')) {
-    throw new Error('Invalid instance')
+  if (path.basename(instance) !== instance || !instance.endsWith(INSTANCE_SUFFIX)) {
+    throw new Error('Invalid instance');
   }
 
-  const parsed = new URL(url)
+  const match = new URL(url).pathname.match(/\/data\/([^/]+)\/versions\/([^/]+)\//);
+  if (!match) throw new Error('Could not read version from URL');
+  const [, projectId, versionId] = match;
 
-  const match = parsed.pathname.match(/\/data\/([^/]+)\/versions\/([^/]+)\//)
-  if (!match) throw new Error('Could not read version from URL')
-  const [, projectId, versionId] = match
+  const instancePath = path.join(instancesRoot(), instance);
+  const infoPath = path.join(instancePath, 'Resources', 'InstanceInfo.json');
+  if (!fs.existsSync(infoPath)) throw new Error('Instance not found');
+  const info = fs.readJsonSync(infoPath);
 
-  const instancePath = path.join(resolveLib('Instances'), instance)
-  const infoPath = path.join(instancePath, 'Resources', 'InstanceInfo.json')
-  if (!fs.existsSync(infoPath)) throw new Error('Instance not found')
-  const info = JSON.parse(fs.readFileSync(infoPath, 'utf8'))
+  const baseDir = gameDirIn(instancePath, stripSuffix(instance, INSTANCE_SUFFIX));
+  const version = await fetchModrinth(`/version/${versionId}`);
+  const file = version.files.find((candidate) => candidate.url === url) ?? primaryFile(version);
 
-  const name = instance.slice(0, -'.instance'.length)
-  const baseDir = path.join(instancePath, 'Minecraft', 'instances', name)
-
-  const version = await modrinth(`/version/${versionId}`)
-  const file = version.files.find(f => f.url === url) ?? primaryFile(version)
-
-  const installed = [await downloadFile(file, path.join(baseDir, folder))]
+  const installedFiles = [await downloadFile(file, path.join(baseDir, RESOURCE_FOLDERS[type]))];
 
   if (type === 'mod') {
-    await installDependencies(
-      version, info, path.join(baseDir, 'mods'), new Set([projectId]), installed
-    )
+    const modsDir = path.join(baseDir, 'mods');
+    await installDependencies(version, info, modsDir, new Set([projectId]), installedFiles);
   }
-
-  return installed
-})
-
-
-ipcMain.handle('opendir', async => {
-exec(`explorer.exe ${libraryRoot}`)
-exec(`open ${libraryRoot}`)
-exec(`xdg-open ${libraryRoot}`)
-})
-
-
-const { readFile } = require('fs/promises');
+  return installedFiles;
+});
 
 ipcMain.handle('media_imageocr', async (event, imagePath) => {
-  const ocr = await createEngine();
-
+  const engine = await createEngine();
   try {
-    const result = await ocr.recognizeEncoded(
-      await readFile(imagePath)
-    );
-
+    const result = await engine.recognizeEncoded(await fs.readFile(imagePath));
     return result.text;
   } finally {
-    await ocr.dispose?.();
+    await engine.dispose?.();
   }
 });
 
-async function getScreenshots() {
-  const instancesDir = resolveLib('Instances');
+async function collectScreenshots() {
   const screenshots = [];
 
-  if (!fs.existsSync(instancesDir)) return screenshots;
+  for (const dirName of listInstanceDirNames()) {
+    const instanceName = stripSuffix(dirName, INSTANCE_SUFFIX);
+    const screenshotsDir = path.join(gameDirIn(path.join(instancesRoot(), dirName), instanceName), 'screenshots');
 
-  for (const dirName of fs.readdirSync(instancesDir)) {
-    if (!dirName.endsWith('.instance')) continue;
-
-    const instanceName = dirName.slice(0, -'.instance'.length);
-    const screenshotsDir = path.join(
-      instancesDir,
-      dirName,
-      'Minecraft',
-      'instances',
-      instanceName,
-      'screenshots'
-    );
-
-    if (!fs.existsSync(screenshotsDir)) continue;
-
-    let files;
+    let entries;
     try {
-      files = await fs.promises.readdir(screenshotsDir, { withFileTypes: true });
+      entries = await readDirOrEmpty(screenshotsDir, { withFileTypes: true });
     } catch (err) {
       console.error('Failed to read screenshots:', screenshotsDir, err);
       continue;
     }
 
-    for (const file of files) {
-      if (!file.isFile()) continue;
-      if (!IMAGE_EXTS.has(path.extname(file.name).toLowerCase())) continue;
+    for (const entry of entries) {
+      if (!entry.isFile() || !IMAGE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) continue;
 
-      const fullPath = path.join(screenshotsDir, file.name);
-      const stat = await fs.promises.stat(fullPath);
-
+      const fullPath = path.join(screenshotsDir, entry.name);
       screenshots.push({
         instance: instanceName,
-        name: file.name,
+        name: entry.name,
         path: fullPath,
-        url: `library://app/Instances/${encodeURIComponent(dirName)}/Minecraft/instances/${encodeURIComponent(instanceName)}/screenshots/${encodeURIComponent(file.name)}`,
-        modified: stat.mtimeMs
+        url: libraryUrl('Instances', dirName, 'Minecraft', 'instances', instanceName, 'screenshots', entry.name),
+        modified: (await fs.stat(fullPath)).mtimeMs
       });
     }
   }
 
-  screenshots.sort((a, b) => b.modified - a.modified);
-  return screenshots;
+  return screenshots.sort((a, b) => b.modified - a.modified);
 }
 
 ipcMain.handle('library_getscreenshots', async () => {
   try {
-    return await getScreenshots();
+    return await collectScreenshots();
   } catch (err) {
     console.error('getScreenshots failed:', err);
     return [];
   }
 });
 
-ipcMain.handle('launcher_settheme', async (event, themeNumber) => {
-    const configDir = resolveLib('Config');
-    const configPath = path.join(configDir, 'configuration.json');
+ipcMain.handle('note_create', async (event, title, noteText) => {
+  let id;
+  do {
+    id = generateNoteId();
+  } while (fs.existsSync(path.join(notesRoot(), `${id}${NOTE_SUFFIX}`)));
 
-   if (fs.existsSync(configPath)) {
+  const noteInfo = {
+    title,
+    dateCreated: format(new Date(), 'yyyy/MM/dd'),
+    noteText,
+    launcherVersionCreated: 't1'
+  };
 
-   } else {
-       fs.writeFileSync(configPath, "{}");
-   }
+  const infoPath = path.join(notesRoot(), `${id}${NOTE_SUFFIX}`, 'Resources', 'Noteinfo.json');
+  await fs.outputJson(infoPath, noteInfo, { spaces: 4 });
+  return { id, ...noteInfo };
+});
 
+ipcMain.handle('note_delete', async (event, id) => {
+  if (!new RegExp(`^\\d{${NOTE_ID_LENGTH}}$`).test(id)) throw new Error('Invalid note id');
+
+  await fs.remove(path.join(notesRoot(), `${id}${NOTE_SUFFIX}`));
+  return true;
+});
+
+ipcMain.handle('note_list', async () => {
+  const entries = await readDirOrEmpty(notesRoot(), { withFileTypes: true });
+  const notes = [];
+
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !entry.name.endsWith(NOTE_SUFFIX)) continue;
+
+    const infoPath = path.join(notesRoot(), entry.name, 'Resources', 'Noteinfo.json');
     try {
-        const config = JSON.parse(
-            fs.readFileSync(configPath, 'utf8')
-        );
-
-        config.theme = themeNumber;
-
-        fs.writeFileSync(
-            configPath,
-            JSON.stringify(config, null, 4),
-            'utf8'
-        );
-
-        return { success: true };
-    } catch (error) {
-        console.error('Failed to save theme:', error);
-        return { success: false, error: error.message };
-    }
-});
-
-ipcMain.handle('launcher_gettheme', async () => {
-    const configDir = resolveLib('Config');
-    const configPath = path.join(configDir, 'configuration.json');
-
-    try {
-        const config = JSON.parse(
-            fs.readFileSync(configPath, 'utf8')
-        );
-
-        return config.theme ?? 1;
-    } catch (error) {
-        console.error('Failed to load theme:', error);
-        return 1; 
-    }
-});
-
-function generateNoteId() {
-
-    let id = "";
-    while (id.length < 32) {
-        id += crypto.randomInt(0, 10).toString();
-    }
-    return id;
-}
-
-function formatDate(date = new Date()) {
-    const yyyy = date.getFullYear();
-    const mm = String(date.getMonth() + 1).padStart(2, "0");
-    const dd = String(date.getDate()).padStart(2, "0");
-    return `${yyyy}/${mm}/${dd}`;
-}
-
-ipcMain.handle("note_create", async (event, noteTitle, noteText) => {
-    const NotesPath = path.join(libraryRoot, "Plugins", "Notes");
-
-
-    let id, noteDir;
-    do {
-        id = generateNoteId();
-        noteDir = path.join(NotesPath, `${id}.note`);
-    } while (fs.existsSync(noteDir));
-
-    const resourcesDir = path.join(noteDir, "Resources");
-    await fs.promises.mkdir(resourcesDir, { recursive: true });
-
-    const noteInfo = {
-        title: noteTitle,
-        dateCreated: formatDate(),
-        noteText: noteText,
-        launcherVersionCreated: "t1"
-    };
-
-    await fs.promises.writeFile(
-        path.join(resourcesDir, "Noteinfo.json"),
-        JSON.stringify(noteInfo, null, 4),
-        "utf-8"
-    );
-
-    return { id, ...noteInfo };
-});
-
-ipcMain.handle("note_delete", async (event, id) => {
-    if (!/^\d{64}$/.test(id)) {
-        throw new Error("Invalid note id");
-    }
-
-    const noteDir = path.join(libraryRoot, "Plugins", "Notes", `${id}.note`);
-    await fs.promises.rm(noteDir, { recursive: true, force: true });
-    return true;
-});
-
-ipcMain.handle("note_list", async () => {
-    const NotesPath = path.join(libraryRoot, "Plugins", "Notes");
-
-    let entries;
-    try {
-        entries = await fs.promises.readdir(NotesPath, { withFileTypes: true });
+      notes.push({ id: stripSuffix(entry.name, NOTE_SUFFIX), ...(await fs.readJson(infoPath)) });
     } catch (err) {
-        if (err.code === "ENOENT") return [];
-        throw err;
+      console.error('Failed to read note:', infoPath, err);
     }
-
-    const notes = [];
-    for (const entry of entries) {
-        if (!entry.isDirectory() || !entry.name.endsWith(".note")) continue;
-
-        const infoPath = path.join(NotesPath, entry.name, "Resources", "Noteinfo.json");
-        try {
-            const raw = await fs.promises.readFile(infoPath, "utf-8");
-            notes.push({ id: entry.name.slice(0, -".note".length), ...JSON.parse(raw) });
-        } catch (err) {
-            console.error("[note_list_thing] failed to read", infoPath, err);
-        }
-    }
-    return notes;
+  }
+  return notes;
 });
