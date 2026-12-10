@@ -7,6 +7,7 @@ import background_2 from '../assets/2.png'
 import background_3 from '../assets/3.png'
 import background_4 from '../assets/4.png'
 import background_5 from '../assets/5.png'
+import background_6 from '../assets/6.png'
 
 const storage = ref("Calculating...")
 const alert_notloggedin = ref(false)
@@ -35,7 +36,7 @@ async function applyTheme(num) {
 onMounted(async () => {
 try {
         const updateURL =
-            "https://raw.githubusercontent.com/QuasiChicken90/NeonLauncher/refs/heads/main/Updates/1.0.0-Beta_7.txt";
+            "https://raw.githubusercontent.com/QuasiChicken90/NeonLauncher/refs/heads/main/Updates/1.0.0-Beta_8.txt";
 
         const response = await fetch(updateURL);
 
@@ -98,6 +99,7 @@ try {
             <img draggable="false" :src="background_3" @click="applyTheme(3)">
             <img draggable="false" :src="background_4" @click="applyTheme(4)">
             <img draggable="false" :src="background_5" @click="applyTheme(5)">
+            <img draggable="false" :src="background_6" @click="applyTheme(6)">
         </div>
     </div>
         <div class="Setting">
@@ -189,6 +191,7 @@ try {
         color: white;
         font-weight: 500;
         user-select: none;
+        font-family: 'Inter', sans-serif;
     }
 
     button:active {
