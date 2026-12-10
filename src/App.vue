@@ -10,6 +10,7 @@ import background2 from './assets/Background_2.jpg'
 import background3 from './assets/Background_3.jpg'
 import background4 from './assets/Background_4.jpg'
 import background5 from './assets/Background_5.jpg'
+import background6 from './assets/Background_6.jpg'
 
 const showSetup = ref(false)
 const updating = ref(false)
@@ -19,7 +20,8 @@ const backgrounds = {
     2: background2,
     3: background3,
     4: background4,
-    5: background5
+    5: background5,
+    6: background6
 }
 
 const accentColors = {
@@ -27,7 +29,8 @@ const accentColors = {
     2: '#db6c40',
     3: '#30b124',
     4: '#a09139',
-    5: '#535557'
+    5: '#535557',
+    6: '#41A8FB'
 }
 
 const background = ref(background5)
@@ -69,7 +72,7 @@ onMounted(async () => {
     const versionCheck =
         'https://raw.githubusercontent.com/QuasiChicken90/NeonLauncher/refs/heads/main/latestversion.txt'
 
-    const currentver = '1.0.0-Beta_7'
+    const currentver = '1.0.0-Beta_8'
 
     try {
         const response = await fetch(versionCheck, {
@@ -96,9 +99,9 @@ onMounted(async () => {
         const normalizedPlatform = platform.toLowerCase()
 
     const downloadUrl = normalizedPlatform === 'linux'
-    ? `https://github.com/QuasiChicken90/NeonLauncher/releases/download/${latestver}/${latestver}_linux_x64.zip`
+    ? `https://github.com/QuasiChicken90/NeonLauncher/releases/download/${latestver}/${latestver}_linux_64.zip`
     : normalizedPlatform === 'macos'
-        ? `https://github.com/QuasiChicken90/NeonLauncher/releases/download/${latestver}/${latestver}_macos_intel.zip`
+        ? `https://github.com/QuasiChicken90/NeonLauncher/releases/download/${latestver}/${latestver}_macos_arm_64.zip`
         : `https://github.com/QuasiChicken90/NeonLauncher/releases/download/${latestver}/${latestver}.zip`
 
         const result = await window.electronAPI.update_download(
