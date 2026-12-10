@@ -1,43 +1,59 @@
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer } = require('electron');
+
+const invoke = (channel) => (...args) => ipcRenderer.invoke(channel, ...args);
+
+const subscribe = (channel) => (callback) => {
+  const listener = (_event, data) => callback(data);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
+
+const subscribeAll = (channel) => (callback) => {
+  const listener = (_event, ...args) => callback(...args);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
 
 contextBridge.exposeInMainWorld('electronAPI', {
-    authenticate: () => ipcRenderer.invoke('authenticate_login'),
-    authenticate_isloggedin: () => ipcRenderer.invoke('authenticate_isloggedin'),
+  authenticate: invoke('authenticate_login'),
+  authenticate_isloggedin: invoke('authenticate_isloggedin'),
 
-    getjsondata: (file, path) => ipcRenderer.invoke('getjsondata', file, path),
+  getjsondata: invoke('getjsondata'),
 
-    fs_rmdirtree: (path) => ipcRenderer.invoke('fs_rmdirtree', path),
-    fs_rmfile: (path) => ipcRenderer.invoke('fs_rmfile', path),
-    fs_getusedstorage: () => ipcRenderer.invoke("fs_getusedstorage"),
-    
-    library_getinstancedata: () => ipcRenderer.invoke("library_getinstancedata"),
-    opendir: () => ipcRenderer.invoke("opendir"),
-    library_createinstance: (name, type, version) =>
-        ipcRenderer.invoke('library_createinstance', name, type, version),
-    library_selectinstance: (name) => ipcRenderer.invoke('library_selectinstance', name),
-    install_resource: (url, instance, type) => ipcRenderer.invoke("install_resource", url, instance, type),
-    launch_instance: (name) => ipcRenderer.invoke("launch_instance", name),
+  fs_rmdirtree: invoke('fs_rmdirtree'),
+  fs_rmfile: invoke('fs_rmfile'),
+  fs_getusedstorage: invoke('fs_getusedstorage'),
 
-    onDownloadProgress: (callback) => {
-        ipcRenderer.on('instance:progress', (_event, data) => {
-            callback(data);
-        });
-    },
+  opendir: invoke('opendir'),
+  library_getinstancedata: invoke('library_getinstancedata'),
+  library_createinstance: invoke('library_createinstance'),
+  library_selectinstance: invoke('library_selectinstance'),
+  install_resource: invoke('install_resource'),
+  launch_instance: invoke('launch_instance'),
+  onDownloadProgress: subscribe('instance:progress'),
+  onInstanceError: subscribeAll('instance:error'),
+  onInstanceClose: subscribeAll('instance:close'),
 
-    launcher_newuser: () => ipcRenderer.invoke("launcher_newuser"),
-    
-    update_download: (url) => ipcRenderer.invoke('update_download', url),
-    onUpdateProgress: (cb) => {
-    const handler = (_event, percent) => cb(percent);
-    ipcRenderer.on('update:progress', handler);
-    return () => ipcRenderer.removeListener('update:progress', handler);
-    },
+  launcher_newuser: invoke('launcher_newuser'),
+  launcher_settheme: invoke('launcher_settheme'),
+  launcher_gettheme: invoke('launcher_gettheme'),
 
-    getScreenshots: () => ipcRenderer.invoke('library_getscreenshots'),
+  update_download: invoke('update_download'),
+  onUpdateProgress: subscribe('update:progress'),
 
-    launcher_settheme: (num) => ipcRenderer.invoke('launcher_settheme', num),
-    launcher_gettheme: () => ipcRenderer.invoke("launcher_gettheme"),
-    noteCreate: (title, text) => ipcRenderer.invoke("note_create", title, text),
-    noteDelete: (id) => ipcRenderer.invoke("note_delete", id),
-    noteList: () => ipcRenderer.invoke("note_list"),
-})
+  getScreenshots: invoke('library_getscreenshots'),
+
+  noteCreate: invoke('note_create'),
+  noteDelete: invoke('note_delete'),
+  noteList: invoke('note_list'),
+
+  instanceGetInfo: invoke('instance_getinfo'),
+  instanceOpenFolder: invoke('instance_openfolder'),
+  instanceSetRam: invoke('instance_setram'),
+  instanceRename: invoke('instance_rename'),
+  instanceDuplicate: invoke('instance_duplicate'),
+  instanceDelete: invoke('instance_delete'),
+  instanceListContent: invoke('instance_listcontent'),
+  instanceToggleContent: invoke('instance_togglecontent'),
+  instanceDeleteContent: invoke('instance_deletecontent')
+});
