@@ -16,9 +16,8 @@ https://github.com/user-attachments/assets/dfe497a0-4558-40c0-b8a8-c7572b39c0fd
 
 # ⬆️ Upcoming Features
 - Skin changer
-- Screenshot management
+- Improved Screenshot management
 - World Map Viewer
-- Customization
 
 ## 🚀 Installation
 - Download release from [releases](https://github.com/QuasiChicken90/NeonLauncher/releases/)
