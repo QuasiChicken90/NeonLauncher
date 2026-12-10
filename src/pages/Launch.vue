@@ -13,22 +13,38 @@ const activity = ref('')
 let viewer = null
 let reflectionViewer = null
 let removeProgressListener = null
+let removeErrorListener = null
+let removeCloseListener = null
 let reloadTimeout = null
 let fallbackTimeout = null
+let failureReloadTimeout = null
 
 let downloadComplete = false
 let launchSucceeded = false
 let isReloading = false
 let receivedProgress = false
+let launchFailed = false
+
+function failLaunch(message) {
+  if (launchFailed) return
+  launchFailed = true
+
+  clearTimeout(reloadTimeout)
+  clearTimeout(fallbackTimeout)
+
+  activity.value = `Launch failed: ${message}`
+  failureReloadTimeout = setTimeout(() => window.location.reload(), 3000)
+}
 
 function cancelPendingReload() {
   clearTimeout(reloadTimeout)
   reloadTimeout = null
   isReloading = false
 }
+
 function armStallTimer() {
   clearTimeout(fallbackTimeout)
-  if (!launchSucceeded || downloadComplete) return
+  if (!launchSucceeded || downloadComplete || launchFailed) return
 
   fallbackTimeout = setTimeout(() => {
     downloadComplete = true
@@ -37,7 +53,7 @@ function armStallTimer() {
 }
 
 function reloadWhenReady() {
-  if (!downloadComplete || !launchSucceeded || isReloading) return
+  if (!downloadComplete || !launchSucceeded || isReloading || launchFailed) return
 
   isReloading = true
   clearTimeout(fallbackTimeout)
@@ -52,8 +68,7 @@ function cancel() {
 }
 
 async function loadInstances() {
-  instances.value =
-    await window.electronAPI.library_getinstancedata()
+  instances.value = await window.electronAPI.library_getinstancedata()
 
   const selected = Object.values(instances.value)
     .find(instance => instance.selected)
@@ -61,21 +76,37 @@ async function loadInstances() {
   instanceName.value = selected?.name ?? ''
 }
 
+async function setupSkinViewer(canvas, skinUrl) {
+  const skinViewer = new Render({
+    canvas,
+    width: 200,
+    height: 300
+  })
+
+  skinViewer.animation = new RunningAnimation()
+  canvas.style.pointerEvents = 'none'
+
+  await skinViewer.loadSkin(skinUrl)
+  skinViewer.globalLight.intensity = 3.2
+
+  const model = skinViewer.playerObject ?? skinViewer.model
+  if (model?.rotation) {
+    model.rotation.y = Math.PI / 2 - 0.2
+  }
+
+  return skinViewer
+}
+
 onMounted(async () => {
   const elements = document.querySelectorAll(
     '.activity, .Progressbg, .background, button'
   )
-    elements.forEach(element => {
+
+  elements.forEach(element => {
     element.animate(
       [
-        {
-          filter: 'blur(50px) saturate(3)',
-          transform: 'scale(0.5)'
-        },
-        {
-          filter: 'blur(0px) saturate(1)',
-          transform: 'scale(1)'
-        }
+        { filter: 'blur(50px) saturate(3)', transform: 'scale(0.5)' },
+        { filter: 'blur(0px) saturate(1)', transform: 'scale(1)' }
       ],
       {
         duration: 350,
@@ -94,18 +125,15 @@ onMounted(async () => {
       return
     }
   } catch (error) {
-    const details = error?.message || String(error)
-
     activity.value = 'Failed to load instances'
-    alert(`Failed to load instances:\n\n${details}`)
+    alert(`Failed to load instances:\n\n${error?.message || String(error)}`)
     return
   }
 
   try {
     let username = 'NoUsername00000000'
 
-    const isLoggedIn =
-      await window.electronAPI.authenticate_isloggedin()
+    const isLoggedIn = await window.electronAPI.authenticate_isloggedin()
 
     if (isLoggedIn === true) {
       username = await window.electronAPI.getjsondata(
@@ -117,116 +145,69 @@ onMounted(async () => {
     const skinUrl = `https://mc-heads.net/skin/${username}`
 
     if (skinContainer.value) {
-      viewer = new Render({
-        canvas: skinContainer.value,
-        width: 200,
-        height: 300
-      })
-
-      viewer.animation = new RunningAnimation()
-      skinContainer.value.style.pointerEvents = 'none'
-
-      await viewer.loadSkin(skinUrl)
-      viewer.globalLight.intensity = 3.2
-
-      const model = viewer.playerObject ?? viewer.model
-
-      if (model?.rotation) {
-        model.rotation.y = Math.PI / 2 - 0.2
-      }
+      viewer = await setupSkinViewer(skinContainer.value, skinUrl)
     }
 
     if (reflectionContainer.value) {
-      reflectionViewer = new Render({
-        canvas: reflectionContainer.value,
-        width: 200,
-        height: 300
-      })
-
-      reflectionViewer.animation = new RunningAnimation()
-      reflectionContainer.value.style.pointerEvents = 'none'
-
-      await reflectionViewer.loadSkin(skinUrl)
-      reflectionViewer.globalLight.intensity = 3.2
-
-      const reflectionModel =
-        reflectionViewer.playerObject ?? reflectionViewer.model
-
-      if (reflectionModel?.rotation) {
-        reflectionModel.rotation.y = Math.PI / 2 - 0.2
-      }
+      reflectionViewer = await setupSkinViewer(reflectionContainer.value, skinUrl)
     }
   } catch {
-   
   }
 
   try {
-    removeProgressListener =
-      window.electronAPI.onDownloadProgress((data) => {
-        if (typeof data?.percent !== 'number') return
+    removeProgressListener = window.electronAPI.onDownloadProgress((data) => {
+      if (launchFailed || typeof data?.percent !== 'number') return
 
-        receivedProgress = true
+      receivedProgress = true
+      activity.value = `(${data.percent.toFixed(2)}% Downloaded)`
 
-        activity.value =
-          `(${data.percent.toFixed(2)}% Downloaded)`
+      if (data.percent >= 99.9) {
+        downloadComplete = true
+        reloadWhenReady()
+      } else {
+        downloadComplete = false
+        cancelPendingReload()
+        armStallTimer()
+      }
+    })
 
-        if (data.percent >= 99.9) {
-          downloadComplete = true
-          reloadWhenReady()
-        } else {
+    removeErrorListener = window.electronAPI.onInstanceError((_name, message) => {
+      failLaunch(message)
+    })
 
-          downloadComplete = false
-          cancelPendingReload()
-          armStallTimer()
-        }
-      })
+    removeCloseListener = window.electronAPI.onInstanceClose((_name, code) => {
+      if (code !== 0) failLaunch(`Minecraft exited with code ${code}`)
+    })
   } catch {
-
   }
-
 
   try {
     activity.value = `Configuring ${instanceName.value}...`
 
-    const result = await window.electronAPI.launch_instance(
-      instanceName.value
-    )
+    const result = await window.electronAPI.launch_instance(instanceName.value)
 
     if (result?.success) {
       launchSucceeded = true
       activity.value = 'Preparing'
 
-      if (downloadComplete) {
-        reloadWhenReady()
-      } else {
-        armStallTimer()
-      }
+      if (downloadComplete) reloadWhenReady()
+      else armStallTimer()
     } else {
-      const details = [
-        `Instance: ${instanceName.value}`,
-        `Stage: ${result?.stage ?? 'Unknown'}`,
-        `Error: ${result?.error ?? 'No error message returned'}`
-      ].join('\n\n')
-
-      activity.value =
-        `Launch failed: ${result?.error ?? 'Unknown error'}`
-
-      alert(`Minecraft launch failed!\n\n${details}`)
+      failLaunch(`${result?.error ?? 'Unknown error'} (stage: ${result?.stage ?? 'Unknown'})`)
     }
   } catch (error) {
-    const details = error?.message || String(error)
-
-    activity.value = 'Failed to launch Minecraft'
-    alert(`Minecraft launch error:\n\n${details}`)
+    failLaunch(error?.message || String(error))
   }
 })
 
 onBeforeUnmount(() => {
-
   removeProgressListener?.()
+  removeErrorListener?.()
+  removeCloseListener?.()
 
   clearTimeout(reloadTimeout)
   clearTimeout(fallbackTimeout)
+  clearTimeout(failureReloadTimeout)
 
   viewer?.dispose?.()
   reflectionViewer?.dispose?.()
