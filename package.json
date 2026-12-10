@@ -15,9 +15,14 @@
   "dependencies": {
     "@arcships/light-ocr": "^0.5.9",
     "@fortawesome/fontawesome-free": "^7.3.1",
+    "date-fns": "^4.4.0",
     "floating-vue": "^5.4.0",
+    "fs-extra": "^11.4.1",
     "get-folder-size": "^5.0.0",
+    "lodash": "^4.18.1",
     "minecraft-java-core": "^4.2.9",
+    "nanoid": "^3.3.20",
+    "sanitize-filename": "^1.6.5",
     "skin3d": "^0.2.0",
     "vue": "^3.5.42"
   },
