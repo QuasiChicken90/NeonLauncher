@@ -7,6 +7,7 @@ Removed Skins tab (coming in the future)
 Removed some of the background darkening of the default theme
 Toolbar heights are a bit more spacious 
 Other small visual changes
+New icon
 
 -- Backend Changes 
 Implemented World Map feature
