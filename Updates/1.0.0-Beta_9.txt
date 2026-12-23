@@ -1,0 +1,18 @@
+Beta 9 changes:
+23 December 2026
+
+-- Features/Changes
+World Map feature now functional
+Removed Skins tab (coming in the future)
+Removed some of the background darkening of the default theme
+Toolbar heights are a bit more spacious 
+Other small visual changes
+
+-- Backend Changes 
+Implemented World Map feature
+
+-- Fixes
+None
+
+-- Known Issues
+None
