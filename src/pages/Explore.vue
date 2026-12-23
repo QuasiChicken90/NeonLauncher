@@ -139,10 +139,10 @@ watch([currentTab, query], fetchResults, { immediate: true })
     top: 0px;
     width: 100%;
 
-    height: 50px;
+    height: 55px;
     background: rgba(217, 217, 217, 0.01);
-    border-bottom: 2px solid #000000;
-    backdrop-filter: blur(12px) saturate(120%);
+    border-bottom: 1px solid #000000;
+    backdrop-filter: blur(9px) saturate(1.5);
     z-index: 256;
     display: flex;
     align-items: center;
@@ -168,7 +168,7 @@ i {
 
     background: rgba(255, 255, 255, 0.1);
     border-radius: 14px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.4);
     box-shadow: 0px 4px 11.3px 2px rgba(0, 0, 0, 0.1);
 }
 
@@ -224,15 +224,14 @@ i {
     width: 100%;
     min-height: 100px;
     box-sizing: border-box;
-    padding: 13px 16px;
+    padding: 14px 16px;
     margin-bottom: 20px;
-    background: rgba(0, 0, 0, 0.3);
-    border-width: 1px 0px 1px 0px;
+    background: rgba(0, 0, 0, 0.2);
+    border-width: 1px 0px 2px 0px;
     border-style: solid;
-    border-color: color-mix(in srgb, var(--activecolor) 30%, transparent);
-    backdrop-filter: blur(24px) saturate(120%);
+    border-color: color-mix(in srgb, var(--activecolor) 20%, transparent);
     border-radius: 32px;
-    backdrop-filter: blur(16px);
+    backdrop-filter: blur(8px);
     cursor: default;
     user-select: none;
     -webkit-user-drag: none;
