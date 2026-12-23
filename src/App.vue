@@ -25,12 +25,12 @@ const backgrounds = {
 }
 
 const accentColors = {
-    1: '#4071db',
+    1: '#008CFF',
     2: '#db6c40',
     3: '#30b124',
     4: '#a09139',
     5: '#535557',
-    6: '#41A8FB'
+    6: '#417afb'
 }
 
 const background = ref(background5)
@@ -72,7 +72,7 @@ onMounted(async () => {
     const versionCheck =
         'https://raw.githubusercontent.com/QuasiChicken90/NeonLauncher/refs/heads/main/latestversion.txt'
 
-    const currentver = '1.0.0-Beta_8'
+    const currentver = '1.0.0-Beta_9'
 
     try {
         const response = await fetch(versionCheck, {
