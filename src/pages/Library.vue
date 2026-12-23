@@ -29,12 +29,12 @@ onMounted(loadInstances)
     @close="openInstanceName = null"
 />
     
-    <AlertBasic
+    <!-- <AlertBasic
         v-if="showAlert"
         title="Feature Not Available"
         description="Icon changer is coming soon"
         @close="showAlert = false"
-    />
+    /> -->
 
     <div class="InstancesGroup">
 
@@ -102,7 +102,7 @@ onMounted(loadInstances)
     background: rgba(0, 0, 0, 0.3);
     border-width: 1px 0px 1px 0px;
     border-style: solid;
-    border-color: color-mix(in srgb, var(--activecolor) 30%, transparent);
+    border-color: color-mix(in srgb, var(--activecolor) 20%, transparent);
     backdrop-filter: blur(12px) saturate(120%);
     border-radius: 256px;
     flex-shrink: 0;
