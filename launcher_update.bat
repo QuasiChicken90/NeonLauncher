@@ -7,6 +7,6 @@ timeout /t 2 /nobreak >nul
 
 if exist "Library\Config\configuration_setup.json" del /F /Q "Library\Config\configuration_setup.json"
 
-powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Expand-Archive -Path 'update.zip' -DestinationPath '.' -Force; Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('Update complete! Please open NeonLauncher.exe to continue.', 'Update Installed', 'OK', 'Information')"
+powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command "Expand-Archive -Path 'update.zip' -DestinationPath '.' -Force; Add-Type -AssemblyName PresentationFramework; [System.Windows.MessageBox]::Show('Update complete! Please open NeonLauncher to continue.', 'Update Installed', 'OK', 'Information')"
 
 exit
