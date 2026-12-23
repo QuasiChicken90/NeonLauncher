@@ -4,7 +4,7 @@ import { ref } from 'vue'
 import Play from '../../pages/Play.vue'
 import Library from '../../pages/Library.vue'
 import Explore from '../../pages/Explore.vue'
-import Skin from '../../pages/Skin.vue'
+// import Skin from '../../pages/Skin.vue'
 import Map from '../../pages/Map.vue'
 import Notes from '../../pages/Notes.vue'
 import Settings from '../../pages/Settings.vue'
@@ -39,11 +39,11 @@ const activeTab = ref(0)
             @click="activeTab = 2" v-tooltip="'Content'">
             <i class="fa-solid fa-compass"></i>
         </button>
-
+<!-- 
         <button :class="{ activeTab: activeTab === 3 }"
             @click="activeTab = 3" v-tooltip="'Skins'">
             <i class="fa-solid fa-person"></i>
-        </button>
+        </button> -->
 
         <button :class="{ activeTab: activeTab === 4 }"
             @click="activeTab = 4" v-tooltip="'World Map'">
@@ -51,8 +51,8 @@ const activeTab = ref(0)
         </button>
 
         <button :class="{ activeTab: activeTab === 5 }"
-            @click="activeTab = 5" v-tooltip="'Notes'">
-            <i class="fa-solid fa-note-sticky"></i>
+            @click="activeTab = 5" v-tooltip="'Media'">
+            <i class="fa-solid fa-photo-film"></i>
         </button>
 
         <button :class="{ activeTab: activeTab === 6 }"
@@ -84,11 +84,11 @@ const activeTab = ref(0)
     width: 69px;
     height: auto;
     left: 15px;
-    background: rgba(118, 118, 118, 0.11);
+    background: rgba(118, 118, 118, 0.001);
     border-width: 1px 0px;
     border-style: solid;
     border-color: rgba(255, 255, 255, 0.21);
-    box-shadow: 0px 4px 10.2px rgba(0, 0, 0, 0.8);
+    box-shadow: 0px 4px 10.2px rgba(0, 0, 0, 0.4);
     border-radius: 34.5px;
     top: 50%;
     transform: translateY(-50%);
@@ -97,20 +97,24 @@ const activeTab = ref(0)
         scale 300ms cubic-bezier(.34, 1.56, .64, 1),
         filter 150ms ease;
 
-    backdrop-filter: blur(12px) saturate(120%);
+    backdrop-filter: blur(12px) saturate(130%);
     z-index: 9999;
 }
 
 .Sidebar:hover {
-    scale: 1.050;
+    scale: 1.040;
+}
+
+.Sidebar:active {
+    scale: 1.035;
 }
 
 .Sidebar.firstTab {
-    border-top: 1px solid var(--activecolor);
+    border-top: 1.5px solid var(--activecolor);
 }
 
 .Sidebar.lastTab {
-    border-bottom: 1px solid var(--activecolor);
+    border-bottom: 1.5px solid var(--activecolor);
 }
 
 button {
