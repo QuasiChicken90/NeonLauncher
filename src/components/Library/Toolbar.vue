@@ -16,7 +16,7 @@ const createNewDisplay = ref(false)
     <div class="Toolbar">
         <div class="search">
     <i class="fa-solid fa-magnifying-glass"></i>
-    <input type="text" placeholder="Search..." />
+    <input type="text" placeholder="Search instances..." />
 </div>
         <button @click="createNewDisplay = true">
             <i class="fa-solid fa-plus"></i>
@@ -27,22 +27,22 @@ const createNewDisplay = ref(false)
 </template>
 
 <style scoped>
-    .Toolbar {
-        position: absolute;
-        top: 0px;
-        width: 100%;
-      
-    height: 50px;
+.Toolbar {
+    position: absolute;
+    top: 0px;
+    width: 100%;
+
+    height: 55px;
     background: rgba(217, 217, 217, 0.01);
-    border-bottom: 2px solid #000000;
-    backdrop-filter: blur(12px) saturate(120%);
-        z-index: 256;
-        display: flex;
-        align-items: center;
-        justify-content: flex-end;
-        box-sizing: border-box;
-        padding-right: 20px;
-    }
+    border-bottom: 1px solid #000000;
+    backdrop-filter: blur(9px) saturate(1.5);
+    z-index: 256;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    box-sizing: border-box;
+    padding-right: 20px;
+}
 
     h2 {
         font-weight: 800;
