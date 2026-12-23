@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   library_getinstancedata: invoke('library_getinstancedata'),
   library_createinstance: invoke('library_createinstance'),
   library_selectinstance: invoke('library_selectinstance'),
+  
   install_resource: invoke('install_resource'),
   launch_instance: invoke('launch_instance'),
   onDownloadProgress: subscribe('instance:progress'),
@@ -55,5 +56,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   instanceDelete: invoke('instance_delete'),
   instanceListContent: invoke('instance_listcontent'),
   instanceToggleContent: invoke('instance_togglecontent'),
-  instanceDeleteContent: invoke('instance_deletecontent')
+  instanceDeleteContent: invoke('instance_deletecontent'),
+  instance_listworlds: invoke('instance_listworlds'),
+
+  vantage_open: invoke('vantage_open'),
 });
