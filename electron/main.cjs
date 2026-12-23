@@ -23,6 +23,34 @@ const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg']);
 const RESOURCE_FOLDERS = { mod: 'mods', resourcepack: 'resourcepacks', shader: 'shaders' };
 const CONTENT_FOLDERS = { mods: 'mods', packs: 'resourcepacks', shaders: 'shaders', worlds: 'saves' };
 
+const MINECRAFT_PROFILE_URL = 'https://api.minecraftservices.com/minecraft/profile';
+ 
+const skinsRoot = () => resolveLibraryPath('Plugins/Skins');
+const skinFilePath = () => path.join(skinsRoot(), 'skin.png');
+const skinMetaPath = () => path.join(skinsRoot(), 'skin.json');
+const skinLog = (...args) => console.log('[skin]', ...args);
+ 
+const pickActiveSkin = (skins) => skins?.find((entry) => entry.state === 'ACTIVE') ?? skins?.[0];
+const modelFromVariant = (variant) => (String(variant).toUpperCase() === 'SLIM' ? 'slim' : 'default');
+
+let vantageProcess = null;
+let vantageRequest = 0;
+
+function vantageBinary() {
+  const name = VANTAGE_BINARIES[`${process.platform}-${process.arch}`];
+  if (!name) throw new Error('Vantage does not support this system.');
+  return path.join(vantageRoot, 'bin', name);
+}
+
+function prepareVantage() {
+  if (process.platform === 'win32') return;
+  try {
+    fs.chmodSync(vantageBinary(), 0o755);
+  } catch (err) {
+    console.error('Could not make Vantage executable:', err.message);
+  }
+}
+
 const UPDATERS = {
   win32: {
     file: 'launcher_update.bat',
@@ -153,7 +181,7 @@ app.whenReady().then(() => {
       return new Response('Not found', { status: 404 });
     }
   });
-
+  prepareVantage();
   createWindow();
 
   app.on('activate', () => {
@@ -738,3 +766,123 @@ ipcMain.handle('note_list', async () => {
   }
   return notes;
 });
+
+
+
+ipcMain.handle('instance_listworlds', async (event, name) => {
+  const savesDir = contentDir(name, 'worlds');
+  const entries = await readDirOrEmpty(savesDir, { withFileTypes: true });
+  const { default: getFolderSize } = await import('get-folder-size');
+
+  const worlds = await Promise.all(
+    entries.filter((entry) => entry.isDirectory()).map(async (entry) => {
+      const worldDir = path.join(savesDir, entry.name);
+      const levelPath = path.join(worldDir, 'level.dat');
+      const hasIcon = await fs.pathExists(path.join(worldDir, 'icon.png'));
+
+      return {
+        file: entry.name,
+        title: entry.name,
+        path: worldDir,
+        size: await getFolderSize.loose(worldDir),
+        modified: (await fs.pathExists(levelPath)) ? (await fs.stat(levelPath)).mtimeMs : null,
+        icon: hasIcon
+          ? libraryUrl('Instances', `${name}${INSTANCE_SUFFIX}`, 'Minecraft', 'instances', name, 'saves', entry.name, 'icon.png')
+          : null
+      };
+    })
+  );
+
+  return worlds.sort((a, b) => b.modified - a.modified);
+});
+
+
+function startVantage(args) {
+  fs.ensureDirSync(vantageCaches);
+  const child = spawn(vantageBinary(), args, {
+    cwd: vantageCaches,
+    stdio: ['ignore', 'inherit', 'inherit'],
+    windowsHide: true
+  });
+  child.done = new Promise((resolve) => {
+    child.once('error', (err) => {
+      console.error('Vantage error:', err.message);
+      resolve(-1);
+    });
+    child.once('close', resolve);
+  });
+  child.done.then(() => (child.exited = true));
+  vantageProcess = child;
+  return child;
+}
+
+async function stopVantage() {
+  const child = vantageProcess;
+  vantageProcess = null;
+  if (child) {
+    child.kill();
+    await child.done;
+  }
+}
+
+function getCacheName(savePath) {
+  const indexPath = path.join(vantageCaches, 'index.json');
+  const index = fs.existsSync(indexPath) ? fs.readJsonSync(indexPath) : {};
+  const key = path.relative(libraryRoot, savePath);
+
+  if (!index[key]) {
+    index[key] = `${path.basename(savePath)}_${generateNoteId()}`;
+    fs.outputJsonSync(indexPath, index, { spaces: 2 });
+  }
+  return index[key];
+}
+
+const vantageRoot = path.join(libraryRoot, 'Plugins', 'WorldMap_Vantage');
+const vantageCaches = path.join(vantageRoot, 'RenderCaches');
+const VANTAGE_URL = 'http://localhost:8268';
+const VANTAGE_BINARIES = {
+  'win32-x64': 'vantage_win_64.exe',
+  'win32-arm64': 'vantage_win_64.exe',
+  'linux-x64': 'vantage_lnx_64',
+  'darwin-x64': 'vantage_mac_64',
+  'darwin-arm64': 'vantage_mac_arm64'
+};
+
+ipcMain.handle('vantage_open', async (event, instanceName, worldFile) => {
+  const request = ++vantageRequest;
+  const savePath = contentPath(instanceName, 'worlds', worldFile);
+
+  await stopVantage();
+  if (request !== vantageRequest) return null;
+
+  const { version } = readInstanceInfo(instanceName);
+  const jarPath = path.join(instanceDir(instanceName), 'Minecraft', 'versions', version, `${version}.jar`);
+  if (!fs.existsSync(jarPath)) {
+    throw new Error(`Launch this instance once to download Minecraft ${version}.`);
+  }
+
+  const extractCode = await startVantage(['extract', jarPath]).done;
+  if (request !== vantageRequest) return null;
+  if (extractCode !== 0) throw new Error('Vantage failed to extract the game assets.');
+
+  const cacheName = getCacheName(savePath);
+  const code = await startVantage(['render', savePath, '--out', path.join(vantageCaches, cacheName)]).done;
+  if (request !== vantageRequest) return null;
+  if (code !== 0) throw new Error('Failed to render this world.');
+
+  const server = startVantage(['serve', cacheName]);
+
+  for (let i = 0; i < 120; i++) {
+    if (request !== vantageRequest) return null;
+    if (server.exited) throw new Error('Vantage server stopped unexpectedly.');
+    try {
+      await net.fetch(VANTAGE_URL);
+      return VANTAGE_URL;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  throw new Error('Vantage server did not respond.');
+});
+
+app.on('will-quit', () => vantageProcess?.kill());
