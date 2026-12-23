@@ -236,11 +236,6 @@ onBeforeUnmount(() => {
       height="300"
     ></canvas>
 
- <!--
-    <div class="LoadingBarGlowyThing">
-      
-    </div>
- -->
   </div>
 
 </template>
@@ -316,58 +311,6 @@ onBeforeUnmount(() => {
   }
 }
 
-.LoadingBarGlowyThing {
-  position: absolute;
-  bottom: -20px;
-  left: -10%;
-  width: 120%;
-  height: 40px;
-
-  background-color: var(--activecolor);
-  border-radius: 0;
-  opacity: 0.5;
-  filter: blur(64px) saturate(2);
-  pointer-events: none;
-
-  animation:
-    glowColors 3s ease-in-out infinite,
-    glowSaturate 3s ease-in-out infinite;
-}
-
-@keyframes glowColors {
-  0%, 100% {
-    background-color: rgb(8, 153, 172);
-  }
-
-  33% {
-    background-color: var(--activecolor);
-  }
-
-  66% {
-    background-color: rgb(118, 139, 0);
-  }
-}
-
-@keyframes glowSaturate {
-  0%, 100% {
-    filter: blur(64px) saturate(2);
-  }
-
-  33% {
-    filter: blur(64px) saturate(3);
-  }
-
-  66% {
-    filter: blur(64px) saturate(5);
-  }
-
-  85% {
-    filter: blur(64px) saturate(4);
-  }
-}
-
-
-
 .activity {
   position: absolute;
   top: 20px;
@@ -382,9 +325,6 @@ onBeforeUnmount(() => {
   text-align: left;
   user-select: none;
 }
-
-
-
 
 .Progressbg {
   position: fixed;
