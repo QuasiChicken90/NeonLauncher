@@ -385,7 +385,7 @@ onMounted(loadInfo)
 
 
 .Toolbar button:active {
-    filter: brightness(0.35);
+    filter: brightness(0.8);
 }
 
 
