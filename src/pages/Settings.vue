@@ -36,7 +36,7 @@ async function applyTheme(num) {
 onMounted(async () => {
 try {
         const updateURL =
-            "https://raw.githubusercontent.com/QuasiChicken90/NeonLauncher/refs/heads/main/Updates/1.0.0-Beta_8.txt";
+            "https://raw.githubusercontent.com/QuasiChicken90/NeonLauncher/refs/heads/main/Updates/1.0.0-Beta_9.txt";
 
         const response = await fetch(updateURL);
 
@@ -48,7 +48,7 @@ try {
         whatsNew.value = updateInfo;
     } catch (err) {
         console.error("Failed to load update information:", err);
-        whatsNew.value = "Unable to load update information.";
+        whatsNew.value = "Unable to load update information. Check back later.";
     }
 
     try {
@@ -67,7 +67,7 @@ try {
         <AlertBasic
         v-if="alert_notloggedin"
         title="Not logged in"
-        description="You can't log out because you didn't login yet. Go to Play to login"
+        description="You can't logout because you didn't login yet. Go to Play to login"
         @close="alert_notloggedin = false"
     />
     
@@ -102,9 +102,42 @@ try {
             <img draggable="false" :src="background_6" @click="applyTheme(6)">
         </div>
     </div>
+
         <div class="Setting">
             <h2>Whats New in this version</h2>
             <p>{{ whatsNew}}</p>
+        </div>
+
+        <div class="Setting">
+            <h2>Credits</h2>
+            <p>
+                Backgrounds:
+                <br>
+                <br>
+                https://unsplash.com/photos/deep-blue-and-purple-flowing-shapes-_nWaeTF6qo0
+                <br>
+                https://unsplash.com/photos/purple-hills-with-gradient-sky-S4MjllDvauE
+                <br>
+                https://unsplash.com/photos/abstract-colorful-light-streak-on-dark-background-w6tttE65NqQ
+                <br>
+                https://unsplash.com/photos/background-pattern-_-YFg4TyC-U
+                <br>
+                https://unsplash.com/photos/a-blurry-photo-of-a-black-and-green-background-RmMCdS-Nh74
+                <br>
+                <br>
+                Libraries & Software:
+
+                <br>
+                <br>
+
+                https://github.com/thoughts-on-things/vantage-mc
+                <br>
+                https://docs.modrinth.com/api/
+                <br>
+                
+                <br>
+
+            </p>
         </div>
 
     </div>
@@ -163,7 +196,7 @@ try {
     padding: 24px;
     border-width: 1px 0;
     border-style: solid;
-    border-color: color-mix(in srgb, var(--activecolor) 30%, transparent);
+    border-color: color-mix(in srgb, var(--activecolor) 20%, transparent);
     backdrop-filter: blur(12px) saturate(120%);
 }
 
