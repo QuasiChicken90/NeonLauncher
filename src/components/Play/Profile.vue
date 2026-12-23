@@ -60,7 +60,7 @@ async function authentication() {
         top: 15px;
         position: absolute;
         background: linear-gradient(180deg, rgba(217, 217, 217, 0.11) 0%, rgba(90, 159, 255, 0.0715) 100%);
-        box-shadow: 0px 0px 0px 1px rgba(255, 255, 255, 0.07), 0px 4px 10.2px #000000;
+        box-shadow: 0px 0px 0px 1px rgba(0, 0, 0, 0.07), 0px 4px 10.2px rgba(0, 0, 0, 0.55);
         border-radius: 27.5px;
         border-bottom: 1px solid rgba(90, 159, 255, 0.65);
         border-top: 1px solid rgba(255, 255, 255, 0.199);
