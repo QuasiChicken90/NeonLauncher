@@ -1,0 +1,31 @@
+Beta 10 changes:
+29 December 2026
+
+-- Features/Changes
+Library search bar is now functional
+Notes search bar is now functional
+New right click context menu for each note that allows you to delete a note or copy text
+New right click context menu for content in the explore page that allows you to view the modrinth page
+macOS (arm64, intel) and linux are now fully supported
+New onboarding on first launch
+Screenshots are now properly visible
+Removed background blur from default wallpaper
+Background blur is now customisable in the settings tab
+Updated theme 4 to new background
+removed tick for all instance "select" buttons other than the actual selected instance
+Consistent font for all text and elements
+Alert messages are now movable
+Notes can now be deleted (including the default one)
+
+
+...Other minor visual changes
+
+-- Backend Changes 
+The account authentication file is now securely stored
+Removed unused dependencies
+
+-- Fixes
+Note title no longer goes over the notes container
+
+-- Known Issues
+None
