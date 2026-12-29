@@ -1,10 +1,24 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import Toolbar from '../components/Notes/Toolbar.vue'
+import ContextMenu from '../components/Interface/ContextMenu.vue'
+import MenuItem from '../components/Interface/MenuItem.vue'
 
 const currentTab = ref('notes')
 const screenshots = ref([])
 const notes = ref([])
+
+const search = ref('')
+
+const filteredNotes = computed(() => {
+  const query = search.value.toLowerCase()
+
+  return notes.value.filter(note =>
+    [note.title, note.noteText, note.dateCreated].some(field =>
+      field.toLowerCase().includes(query)
+    )
+  )
+})
 
 async function loadNotes() {
   const list = await window.electronAPI.noteList()
@@ -25,6 +39,10 @@ async function onCreated({ title, text }) {
   await createNote(title, text)
 }
 
+async function copyText(text) {
+  await navigator.clipboard.writeText(text)
+}
+
 onMounted(async () => {
   screenshots.value = await window.electronAPI.getScreenshots()
   await loadNotes()
@@ -32,16 +50,23 @@ onMounted(async () => {
 </script>
 
 <template>
-  <Toolbar v-model="currentTab" @created="onCreated" />
+  <Toolbar v-model="currentTab" v-model:search="search" @created="onCreated" />
 
   <div class="Notes">
-    <div v-if="currentTab === 'notes'" class="NotesGrid">
-      <div class="Note" v-for="note in notes" :key="note.id">
+<div v-if="currentTab === 'notes'" class="NotesGrid">
+  <ContextMenu v-for="note in filteredNotes" :key="note.id">
+    <template #trigger>
+      <div class="Note">
         <h2>{{ note.title }}</h2>
         <p>{{ note.noteText }}</p>
         <p class="date">{{ note.dateCreated }}</p>
       </div>
-    </div>
+    </template>
+
+    <MenuItem :action="() => copyText(note.noteText)">Copy text</MenuItem>
+    <MenuItem :action="() => deleteNote(note.id)">Delete Note</MenuItem>
+  </ContextMenu>
+</div>
 
     <div v-if="currentTab === 'screenshots'" class="ScreenshotGrid">
       <img draggable="false"
@@ -59,19 +84,18 @@ onMounted(async () => {
 <style scoped>
 
 .ScreenshotGrid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, 300px);
+    display: flex;
+    flex-wrap: wrap;
     gap: 16px;
-    justify-content: start;
-    align-content: start;
+    align-items: flex-start;
     width: 100%;
 }
 
 .ScreenshotGrid img {
-    width: 100%;
-    height: 200px;
-    object-fit: cover; 
-    box-sizing: border-box;
+    height: 180px;
+    width: auto;
+    max-width: 100%;
+    object-fit: contain;
     border-radius: 6px;
     transition: scale 300ms cubic-bezier(.34, 1.56, .64, 1);
 }
@@ -133,6 +157,7 @@ onMounted(async () => {
 
 .Note h2 {
     user-select: none;
+    overflow-wrap: anywhere;
 }
 
 .Note .date {
