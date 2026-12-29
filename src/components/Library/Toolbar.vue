@@ -4,6 +4,7 @@ import CreateNew from './CreateNew.vue'
 
 const emit = defineEmits(['created'])
 const createNewDisplay = ref(false)
+const search = defineModel('search', { default: '' })
 </script>
 
 <template>
@@ -16,7 +17,7 @@ const createNewDisplay = ref(false)
     <div class="Toolbar">
         <div class="search">
     <i class="fa-solid fa-magnifying-glass"></i>
-    <input type="text" placeholder="Search instances..." />
+    <input v-model="search" type="text" placeholder="Search instances" />
 </div>
         <button @click="createNewDisplay = true">
             <i class="fa-solid fa-plus"></i>
@@ -61,6 +62,7 @@ color: white;
 font-size: 16px;
 font-weight: 700;
 border: none;
+font-family: Inter;
     }
 
     .Toolbar button:active {
