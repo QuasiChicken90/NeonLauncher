@@ -10,7 +10,7 @@ const { spawn } = require('child_process');
 const { pipeline } = require('stream/promises');
 const { Readable } = require('stream');
 const { Microsoft, Launch } = require('minecraft-java-core');
-const { createEngine } = require('@arcships/light-ocr');
+const { saveAccount, loadAccount, clearAccount, publicAccount } = require('./NeonLauncher/account.cjs');
 
 const IS_DEV = !app.isPackaged && !process.env.USE_DIST;
 const ALLOW_DEV_TOOLS = false;
@@ -26,12 +26,6 @@ const CONTENT_FOLDERS = { mods: 'mods', packs: 'resourcepacks', shaders: 'shader
 const MINECRAFT_PROFILE_URL = 'https://api.minecraftservices.com/minecraft/profile';
  
 const skinsRoot = () => resolveLibraryPath('Plugins/Skins');
-const skinFilePath = () => path.join(skinsRoot(), 'skin.png');
-const skinMetaPath = () => path.join(skinsRoot(), 'skin.json');
-const skinLog = (...args) => console.log('[skin]', ...args);
- 
-const pickActiveSkin = (skins) => skins?.find((entry) => entry.state === 'ACTIVE') ?? skins?.[0];
-const modelFromVariant = (variant) => (String(variant).toUpperCase() === 'SLIM' ? 'slim' : 'default');
 
 let vantageProcess = null;
 let vantageRequest = 0;
@@ -170,6 +164,8 @@ function createWindow() {
   else win.loadFile(path.join(__dirname, '../dist/index.html'));
 }
 
+app.setName('Neon Launcher');
+
 app.whenReady().then(() => {
   protocol.handle('library', async (request) => {
     try {
@@ -250,30 +246,27 @@ ipcMain.handle('update_download', async (event, url) => {
 });
 
 ipcMain.handle('authenticate_login', async () => {
-  const account = await new Microsoft().getAuth();
-  if (account.error) {
-    console.log('Auth error:', account.error);
-    return { error: account.error };
-  }
-
-  fs.outputJsonSync(accountPath(), account, { spaces: 4 });
-  console.log('Logged in:', account.name);
-  return account;
-});
-
-ipcMain.handle('authenticate_isloggedin', () => {
   try {
-    const content = fs.readFileSync(accountPath(), 'utf8').trim();
-    return content !== '' && content !== 'false';
+    const account = await new Microsoft().getAuth();
+    if (!account || account.error) return { error: account?.error || 'Login cancelled.' };
+
+    await saveAccount(account);
+    await fs.remove(accountPath());
+    return publicAccount(account);
   } catch (err) {
-    console.error(err);
-    return false;
+    return { error: errorMessage(err) };
   }
 });
 
-ipcMain.handle('getjsondata', (event, file, keyPath) => {
+ipcMain.handle('authenticate_isloggedin', async () => Boolean(await loadAccount(accountPath())));
+
+ipcMain.handle('getjsondata', async (event, file, keyPath) => {
   try {
-    return get(fs.readJsonSync(resolveLibraryPath(file)), keyPath, null);
+    const fullPath = resolveLibraryPath(file);
+    const data = fullPath.toLowerCase() === accountPath().toLowerCase()
+      ? publicAccount(await loadAccount(accountPath()))
+      : await fs.readJson(fullPath);
+    return get(data, keyPath, null);
   } catch (err) {
     console.error(err);
     return null;
@@ -282,7 +275,9 @@ ipcMain.handle('getjsondata', (event, file, keyPath) => {
 
 async function removeFromLibrary(target) {
   try {
-    await fs.remove(resolveLibraryPath(target));
+    const fullPath = resolveLibraryPath(target);
+    if (fullPath.toLowerCase() === accountPath().toLowerCase()) await clearAccount(accountPath());
+    else await fs.remove(fullPath);
     return true;
   } catch (err) {
     console.error(err);
@@ -331,6 +326,27 @@ ipcMain.handle('launcher_gettheme', () => {
     return fs.readJsonSync(configPath('configuration.json')).theme ?? 1;
   } catch (err) {
     console.error('Failed to load theme:', err);
+    return 1;
+  }
+});
+
+ipcMain.handle('launcher_setopacity', (event, opacity) => {
+  try {
+    const settingsPath = configPath('configuration.json');
+    const settings = fs.pathExistsSync(settingsPath) ? fs.readJsonSync(settingsPath) : {};
+    fs.outputJsonSync(settingsPath, { ...settings, opacity }, { spaces: 4 });
+    return { success: true };
+  } catch (err) {
+    console.error('Failed to save opacity:', err);
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('launcher_getopacity', () => {
+  try {
+    return fs.readJsonSync(configPath('configuration.json')).opacity ?? 1;
+  } catch (err) {
+    console.error('Failed to load opacity:', err);
     return 1;
   }
 });
@@ -433,7 +449,6 @@ ipcMain.handle('launch_instance', async (event, instanceName) => {
     const infoPath = path.join(instancePath, 'Resources', 'InstanceInfo.json');
 
     if (!fs.existsSync(infoPath)) throw new Error('InstanceInfo.json not found.');
-    if (!fs.existsSync(accountPath())) throw new Error('Microsoft account file not found. Sign in again.');
 
     const { version, type: rawType, ram: rawRam } = fs.readJsonSync(infoPath);
     const type = String(rawType || 'vanilla').toLowerCase().trim();
@@ -441,11 +456,13 @@ ipcMain.handle('launch_instance', async (event, instanceName) => {
     if (!version || typeof version !== 'string') throw new Error('Invalid Minecraft version.');
 
     stage = 'Refreshing Microsoft account';
-    const savedAccount = fs.readJsonSync(accountPath());
-    if (!savedAccount?.refresh_token) throw new Error('No refresh token found. Sign in again.');
+    const savedAccount = await loadAccount(accountPath());
+    if (!savedAccount?.refresh_token) throw new Error('Not signed in. Sign in again.');
 
     const account = await new Microsoft().refresh(savedAccount);
     if (!account || account.error) throw new Error(account?.error || 'Microsoft authentication failed.');
+    await saveAccount(account);
+
     fs.writeJsonSync(accountPath(), account, { spaces: 4 });
 
     fs.ensureDirSync(minecraftPath);
@@ -478,7 +495,7 @@ ipcMain.handle('launch_instance', async (event, instanceName) => {
       instance: instanceName,
       intelEnabledMac: true,
       detached: true,
-      ignored: ['config', 'logs', 'resourcepacks', 'options.txt', 'optionsof.txt'],
+      ignored: ['config', 'logs', 'resourcepacks', 'options.txt'],
       loader: buildLoader(type),
       memory: { min: ram, max: ram }
     });
@@ -570,9 +587,12 @@ ipcMain.handle('instance_listcontent', async (event, name, kind) => {
     const hidden = kind === 'worlds' ? !entry.isDirectory() : entry.name.startsWith('.');
     if (hidden) continue;
 
+    const base = entry.name.replace(/\.disabled$/, '');
+    const noExt = entry.isDirectory() ? base : base.replace(/\.(jar|zip)$/i, '');
+
     items.push({
       file: entry.name,
-      title: entry.name.replace(/\.disabled$/, ''),
+      title: noExt.split('_').find(Boolean) || noExt,
       enabled: !entry.name.endsWith('.disabled'),
       isDir: entry.isDirectory(),
       size: entry.isFile() ? (await fs.stat(path.join(dir, entry.name))).size : null
@@ -672,16 +692,6 @@ ipcMain.handle('install_resource', async (event, url, instance, type) => {
     await installDependencies(version, info, modsDir, new Set([projectId]), installedFiles);
   }
   return installedFiles;
-});
-
-ipcMain.handle('media_imageocr', async (event, imagePath) => {
-  const engine = await createEngine();
-  try {
-    const result = await engine.recognizeEncoded(await fs.readFile(imagePath));
-    return result.text;
-  } finally {
-    await engine.dispose?.();
-  }
 });
 
 async function collectScreenshots() {
@@ -842,7 +852,6 @@ const vantageCaches = path.join(vantageRoot, 'RenderCaches');
 const VANTAGE_URL = 'http://localhost:8268';
 const VANTAGE_BINARIES = {
   'win32-x64': 'vantage_win_64.exe',
-  'win32-arm64': 'vantage_win_64.exe',
   'linux-x64': 'vantage_lnx_64',
   'darwin-x64': 'vantage_mac_64',
   'darwin-arm64': 'vantage_mac_arm64'
@@ -886,3 +895,7 @@ ipcMain.handle('vantage_open', async (event, instanceName, worldFile) => {
 });
 
 app.on('will-quit', () => vantageProcess?.kill());
+
+ipcMain.handle('get_arch', () =>
+    app.runningUnderARM64Translation ? 'arm64' : process.arch
+);
