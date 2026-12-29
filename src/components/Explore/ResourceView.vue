@@ -176,6 +176,7 @@ function install() {
     padding: 20px;
     box-sizing: border-box;
     animation: slideDown 175ms linear;
+    user-select: none;
 }
 
 @keyframes slideDown {
@@ -229,6 +230,7 @@ input {
     box-sizing: border-box;
     padding: 10px 15px;
     margin-bottom: 20px;
+    font-family: Inter;
 }
 
 .CreateNew.closing {
@@ -272,39 +274,6 @@ input::placeholder {
     height: 100vh;
 }
 
-.Loaders {
-    width: 100%;
-    display: flex;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    align-items: stretch;
-    align-content: stretch;
-    gap: 20px;
-    margin-top: 4px;
-}
-
-.Loaders button {
-    height: 60px;
-    width: 125px;
-    border-radius: 256px;
-    border: none;
-    background-color: rgba(255, 255, 255, 0.1);
-    color: white;
-    font-weight: 600;
-    backdrop-filter: blur(6px);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
-            gap: 8px;
-}
-
-.Loaders button:active {
-    filter: brightness(70%);
-}
-
-.Loaders button.selected {
-   background-color: var(--activecolor);
-}
-
 .Options {
     width: 100%;
     display: flex;
@@ -319,6 +288,7 @@ input::placeholder {
     color: white;
     font-weight: 700;
     font-size: 16px;
+    font-family: Inter;
 }
 
 .Options button:active {
@@ -348,6 +318,7 @@ i {
     transition:
     scale 300ms cubic-bezier(.34, 1.56, .64, 1),
     filter 150ms ease;
+    font-family: Inter;
 }
 
 .VersionDropdown:hover {
