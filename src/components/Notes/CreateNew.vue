@@ -162,7 +162,7 @@ textarea {
     box-sizing: border-box;
     padding: 10px 15px;
     margin-bottom: 20px;
-    font-family: inherit;
+    font-family: Inter;
 }
 
 input {
@@ -174,6 +174,7 @@ textarea {
     min-height: 180px;
     resize: vertical;
     line-height: 1.5;
+    font-family: Inter;
 }
 
 input:focus,
@@ -203,6 +204,7 @@ textarea::placeholder {
     color: white;
     font-weight: 700;
     font-size: 16px;
+    font-family: Inter;
 }
 
 .Options button:active {
