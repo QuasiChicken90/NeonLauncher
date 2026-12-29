@@ -12,12 +12,6 @@ https://github.com/user-attachments/assets/dfe497a0-4558-40c0-b8a8-c7572b39c0fd
 
 <img width="1186" height="793" alt="image" src="https://github.com/user-attachments/assets/985234fc-c9bc-462e-befe-df10ada2da13" />
 
-
-
-# Upcoming Features
-- Skin changer
-- Improved Screenshot management
-
 # Installation
 - Download release from [releases](https://github.com/QuasiChicken90/NeonLauncher/releases/)
-- Open NeonLauncher.exe in the extracted folder.
+- Unzip and open the app according to your platform
