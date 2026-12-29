@@ -493,10 +493,11 @@ p {
     font-size: 17px;
     background: transparent;
     border: none;
+    font-family: Inter;
 }
 
 .Toolbar button:active {
-    opacity: 25%;
+    opacity: 0.5;
 }
 
 .Setting {
@@ -539,7 +540,7 @@ p {
         color: white;
         font-weight: 500;
         user-select: none;
-        font-family: 'Inter', sans-serif;
+        font-family: Inter;
 }
 
 .Setting button:active {
@@ -569,6 +570,7 @@ p {
     margin-right: 9px;
     border: none;
     filter: none;
+    font-family: Inter;
 }
 
 .Toolbar .MultiTab button.selected {
@@ -588,6 +590,7 @@ p {
 
 .Setting input {
     margin-bottom: 0;
+    font-family: Inter;
 }
 
 hr {
@@ -652,6 +655,7 @@ hr {
     color: white;
     font-size: 13px;
     font-weight: 600;
+    font-family: Inter;
 }
 
 .ItemActions button.danger { 
