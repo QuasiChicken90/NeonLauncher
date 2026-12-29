@@ -2,6 +2,8 @@
 import ResourceView from '../components/Explore/ResourceView.vue'
 import AlertBasic from '../components/Interface/AlertBasic.vue'
 import { ref, watch } from 'vue'
+import ContextMenu from '../components/Interface/ContextMenu.vue'
+import MenuItem from '../components/Interface/MenuItem.vue'
 
 const currentTab = ref('Mods')
 const query = ref('')
@@ -56,6 +58,10 @@ async function onInstall({ instance, version }) {
     }
 }
 
+function showOnModrinth(project) {
+    window.open(`https://modrinth.com/${project.project_type}/${project.slug}`, '_blank')
+}
+
 watch([currentTab, query], fetchResults, { immediate: true })
 
 </script>
@@ -86,7 +92,7 @@ watch([currentTab, query], fetchResults, { immediate: true })
 <div class="Toolbar">
     <div class="search">
         <i class="fa-solid fa-magnifying-glass"></i>
-        <input type="text" :placeholder="`Search ${currentTab}...`" v-model="query" />
+        <input type="text" :placeholder="`Search in ${currentTab}`" v-model="query" />
     </div>
 
     <div class="Tabs">
@@ -115,19 +121,21 @@ watch([currentTab, query], fetchResults, { immediate: true })
 
 
 <div class="Content">
-    <div
-    class="Resource"
-    v-for="project in results"
-    :key="project.project_id"
-    @click="selectedProject = project"
->
-        <img draggable="false" v-if="project.icon_url" :src="project.icon_url" alt="" />
-        <div class="ResourceText">
-            <h2>{{ project.title }}</h2>
-            <h3>{{ project.author }}</h3>
-            <p>{{ project.description }}</p>
-        </div>
-    </div>
+    <ContextMenu v-for="project in results" :key="project.project_id">
+        <template #trigger>
+            <div class="Resource" @click="selectedProject = project">
+                <img draggable="false" v-if="project.icon_url" :src="project.icon_url" alt="" />
+                <div class="ResourceText">
+                    <h2>{{ project.title }}</h2>
+                    <h3>{{ project.author }}</h3>
+                    <p>{{ project.description }}</p>
+                </div>
+            </div>
+        </template>
+
+        <MenuItem :action="() => showOnModrinth(project)">Show on Modrinth</MenuItem>
+        <MenuItem :action="() => selectedProject = project">Install</MenuItem>
+    </ContextMenu>
 </div>
 
 </template>
@@ -275,6 +283,7 @@ i {
     font-weight: 700;
     margin-right: 9px;
     border: none;
+    font-family: Inter;
 }
 
 .Toolbar button.selected {
