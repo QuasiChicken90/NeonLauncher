@@ -10,12 +10,14 @@
     "dist": "vite build && electron-builder",
     "preview": "vite preview",
     "start:dist": "vite build && cross-env USE_DIST=1 electron electron/main.cjs",
-    "pack": "vite build && electron-builder --win dir"
+    "pack": "vite build && electron-builder --win dir",
+    "pack_full": "vite build && electron-builder --win dir --mac dir --linux dir --x64 --arm64"
   },
   "dependencies": {
-    "@arcships/light-ocr": "^0.5.9",
     "@fortawesome/fontawesome-free": "^7.3.1",
+    "@neodrag/vue": "^2.3.1",
     "date-fns": "^4.4.0",
+    "electron-store": "^12.0.0",
     "floating-vue": "^5.4.0",
     "fs-extra": "^11.4.1",
     "get-folder-size": "^5.0.0",
