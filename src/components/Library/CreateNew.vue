@@ -242,6 +242,7 @@ input {
     box-sizing: border-box;
     padding: 10px 15px;
     margin-bottom: 20px;
+    font-family: Inter;
 }
 
 
@@ -309,6 +310,7 @@ input::placeholder {
     backdrop-filter: blur(6px);
             border-bottom: 1px solid rgba(255, 255, 255, 0.2);
             gap: 8px;
+    font-family: Inter;
 }
 
 .Loaders button:active {
@@ -333,6 +335,7 @@ input::placeholder {
     color: white;
     font-weight: 700;
     font-size: 16px;
+    font-family: Inter;
 }
 
 .Options button:active {
