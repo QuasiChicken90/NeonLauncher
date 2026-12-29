@@ -38,6 +38,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   launcher_newuser: invoke('launcher_newuser'),
   launcher_settheme: invoke('launcher_settheme'),
   launcher_gettheme: invoke('launcher_gettheme'),
+  launcher_setopacity: invoke('launcher_setopacity'),
+  launcher_getopacity: invoke('launcher_getopacity'),
 
   update_download: invoke('update_download'),
   onUpdateProgress: subscribe('update:progress'),
@@ -60,4 +62,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   instance_listworlds: invoke('instance_listworlds'),
 
   vantage_open: invoke('vantage_open'),
+
+  get_arch: invoke('get_arch'),
 });
