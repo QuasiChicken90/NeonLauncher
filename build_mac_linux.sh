@@ -13,7 +13,7 @@ rm -rf "release"
 OS="$(uname -s)"
 
 if [[ "$OS" == "Darwin" ]]; then
-  npm run pack -- --mac --x64 --arm64
+  npm run pack_full -- --mac --x64 --arm64
 elif [[ "$OS" == "Linux" ]]; then
   npm run pack -- --linux
 else
@@ -28,8 +28,8 @@ package_linux() {
   echo "Packaging Linux..."
   mkdir -p "$dir/Library"
   cp -R "Library/." "$dir/Library/"
-  cp "launcher_update.sh" "$dir/launcher_update.sh"
-  chmod +x "$dir/launcher_update.sh"
+  cp "launcher_update_linux.sh" "$dir/launcher_update_linux.sh"
+  chmod +x "$dir/launcher_update_linux.sh"
 
   rm -f "release/update-linux.zip"
   (cd "$dir" && zip -r -y -q "../update-linux.zip" .)
@@ -47,8 +47,8 @@ package_mac() {
   mkdir -p "$app/Contents/Resources/Library"
   cp -R "Library/." "$app/Contents/Resources/Library/"
 
-  cp "launcher_update.sh" "$dir/launcher_update.sh"
-  chmod +x "$dir/launcher_update.sh"
+  cp "launcher_update_mac.sh" "$dir/launcher_update_mac.sh"
+  chmod +x "$dir/launcher_update_mac.sh"
 
   rm -f "release/update-mac-$name.zip"
 
@@ -63,5 +63,3 @@ else
 fi
 
 ls -1 release/*.zip
-
-read -r -p "Press Enter to exit..."
