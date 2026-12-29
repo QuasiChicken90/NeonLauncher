@@ -1,5 +1,5 @@
 Beta 11 changes:
-4 January 2027
+January 2027
 
 -- Features/Changes
 New launcher updating system
