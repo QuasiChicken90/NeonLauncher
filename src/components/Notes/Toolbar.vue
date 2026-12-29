@@ -4,6 +4,7 @@ import { ref } from 'vue'
 import CreateNew from './CreateNew.vue'
 
 const activeTab = defineModel({ default: 'notes' })
+const search = defineModel('search', { default: '' })
 
 const emit = defineEmits(['created'])
 
@@ -32,10 +33,10 @@ function handleCreated(note) {
     />
 
     <div class="Toolbar">
-        <div class="search">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="text" placeholder="Search notes and screenshots..." />
-        </div>
+<div v-if="activeTab === 'notes'" class="search">
+    <i class="fa-solid fa-magnifying-glass"></i>
+    <input v-model="search" type="text" placeholder="Search notes" />
+</div>
 
         <div class="DuelTab">
             <button
@@ -68,12 +69,13 @@ function handleCreated(note) {
 <style scoped>
 .Toolbar {
     position: absolute;
-    top: 0;
+    top: 0px;
     width: 100%;
-    height: 50px;
+
+    height: 55px;
     background: rgba(217, 217, 217, 0.01);
-    border-bottom: 2px solid #000;
-    backdrop-filter: blur(12px) saturate(120%);
+    border-bottom: 1px solid #000000;
+    backdrop-filter: blur(9px) saturate(1.5);
     z-index: 256;
     display: flex;
     align-items: center;
@@ -92,6 +94,7 @@ function handleCreated(note) {
     font-weight: 700;
     margin-right: 9px;
     border: none;
+    font-family: Inter;
 }
 
 .Toolbar button.selected {
