@@ -2,7 +2,7 @@
 import { ref, onMounted } from 'vue'
 
 const WebViewHeadingText = "Select your world to preview it here"
-const WebViewSubHeadingText = "To see other worlds, select a different instance in your Library"
+const WebViewSubHeadingText = "To see other worlds, select a different instance in your Library."
 const worlds = ref([])
 const selectedWorld = ref(null)
 
@@ -24,7 +24,7 @@ async function selectWorld(world) {
         const url = await window.electronAPI.vantage_open(instanceName.value, world.file)
         if (click === latestClick) mapUrl.value = url
     } catch (err) {
-        if (click === latestClick) mapStatus.value = err.message
+        if (click === latestClick) mapStatus.value = err.message + " Note: Only worlds above 1.18 work"
     }
 }
 
@@ -123,7 +123,7 @@ resize: horizontal;
 
 .MapWebView {
     height: 100%;
-    background-color: rgba(0, 0, 0, 0.001);
+    background-color: rgba(0, 0, 0, 0.3);
     backdrop-filter: blur(60px) saturate(1.5);
     flex: 1;
     border-radius: 32px;
