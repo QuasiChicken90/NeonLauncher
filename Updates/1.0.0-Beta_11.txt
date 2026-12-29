@@ -1,0 +1,16 @@
+Beta 11 changes:
+4 January 2027
+
+-- Features/Changes
+New launcher updating system
+New launcher installer
+Updates will now have a prompt instead of automatically installing
+
+-- Backend Changes 
+macOS versions will now place your Library in a standard location
+
+-- Fixes
+Neonlauncher app icon will now properly show up
+
+-- Known Issues
+None
