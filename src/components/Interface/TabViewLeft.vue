@@ -64,7 +64,7 @@ const activeTab = ref(0)
     <Play v-if="activeTab === 0" />
     <Library v-else-if="activeTab === 1" />
     <Explore v-else-if="activeTab === 2" />
-    <Skin v-else-if="activeTab === 3" />
+    <!-- <Skin v-else-if="activeTab === 3" /> -->
     <Map v-else-if="activeTab === 4" />
     <Notes v-else-if="activeTab === 5" />
     <Settings v-else-if="activeTab === 6" />
