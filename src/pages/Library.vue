@@ -1,12 +1,12 @@
 <script setup>
 import Toolbar from '../components/Library/Toolbar.vue'
-import AlertBasic from '../components/Interface/AlertBasic.vue'
 import Instance from '../components/Library/Instance.vue'
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 
 const showAlert = ref(false)
 const instances = ref([])
 const openInstanceName = ref(null)
+const search = ref('')
 
 async function loadInstances() {
     instances.value = await window.electronAPI.library_getinstancedata()
@@ -17,16 +17,30 @@ async function selectInstance(instance, version) {
     await loadInstances()
 }
 
+const filteredInstances = computed(() => {
+    const query = search.value.toLowerCase()
+
+    return Object.values(instances.value).filter(instance =>
+        [instance.name, instance.version, instance.type].some(field =>
+            field.toLowerCase().includes(query)
+        )
+    )
+})
+
 onMounted(loadInstances)
+
 </script>
 
 <template>
-    <Toolbar @created="loadInstances" />
+    <Toolbar v-model:search="search" @created="loadInstances" />
 
-    <Instance
+<Instance
     v-if="openInstanceName"
     :name="openInstanceName"
     @close="openInstanceName = null"
+    @renamed="loadInstances"
+    @duplicated="loadInstances"
+    @deleted="loadInstances"
 />
     
     <!-- <AlertBasic
@@ -39,7 +53,7 @@ onMounted(loadInstances)
     <div class="InstancesGroup">
 
         <div
-            v-for="instance in instances"
+            v-for="instance in filteredInstances"
             :key="instance.name"
             class="Instance"
         >
@@ -60,10 +74,11 @@ onMounted(loadInstances)
 </button>
 
 <button
+    class="selectBtn"
     :class="{ selectedbtn: instance.selected }"
     @click="selectInstance(instance, instance.version)"
 >
-    <i class="fa-solid fa-check"></i>
+    <i v-if="instance.selected" class="fa-solid fa-check"></i>
     {{ instance.selected ? 'Selected' : 'Select' }}
 </button>
 </div>
@@ -120,6 +135,7 @@ h3 {
 h2 {
     font-weight: 600;
     font-size: 18px;
+    
 }
 
 h3 {
@@ -214,6 +230,11 @@ img:active {
 
 .InstanceButtons:has(button:first-child:hover) button:last-child {
     border-color: color-mix(in srgb, var(--activecolor) 30%, transparent);
+}
+
+.selectBtn {
+    width: 110px;
+    font-family: Inter;
 }
 
 </style>
