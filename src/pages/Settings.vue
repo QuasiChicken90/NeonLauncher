@@ -1,6 +1,7 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import AlertBasic from '../components/Interface/AlertBasic.vue'
+import { opacity } from '../scripts/opacity.js'
 
 import background_1 from '../assets/1.png'
 import background_2 from '../assets/2.png'
@@ -9,9 +10,16 @@ import background_4 from '../assets/4.png'
 import background_5 from '../assets/5.png'
 import background_6 from '../assets/6.png'
 
+
 const storage = ref("Calculating...")
 const alert_notloggedin = ref(false)
 const whatsNew = ref("Loading...")
+
+const opacityLabel = computed(() => {
+    if (opacity.value <= 33) return "Visble"
+    if (opacity.value <= 66) return "Balanced"
+    return "Blurred"
+})
 
 async function logout() {
     const login = await window.electronAPI.authenticate_isloggedin()
@@ -22,6 +30,10 @@ async function logout() {
         alert_notloggedin.value = true;
     }
 
+}
+
+function saveOpacity() {
+    window.electronAPI.launcher_setopacity(opacity.value)
 }
 
 async function openlibrary() {
@@ -36,7 +48,7 @@ async function applyTheme(num) {
 onMounted(async () => {
 try {
         const updateURL =
-            "https://raw.githubusercontent.com/QuasiChicken90/NeonLauncher/refs/heads/main/Updates/1.0.0-Beta_9.txt";
+            "https://raw.githubusercontent.com/QuasiChicken90/NeonLauncher/refs/heads/main/Updates/1.0.0-Beta_10.txt";
 
         const response = await fetch(updateURL);
 
@@ -101,6 +113,21 @@ try {
             <img draggable="false" :src="background_5" @click="applyTheme(5)">
             <img draggable="false" :src="background_6" @click="applyTheme(6)">
         </div>
+    </div>
+
+    <div class="Setting">
+        <h2>Background</h2>
+        <p>Set background visiblity. <br><br></br>{{ opacityLabel }}</p>
+
+    <input
+        v-model.number="opacity"
+        @change="saveOpacity"
+        class="OpacitySlider"
+        type="range"
+        min="0"
+        max="100"
+        step="1"
+    >
     </div>
 
         <div class="Setting">
@@ -217,7 +244,7 @@ try {
 
     button {
         width: 100%;
-        height: 40px;
+        height: 45px;
         border-radius: 256px;
         border: none;
         background: var(--activecolor);
@@ -230,6 +257,38 @@ try {
     button:active {
         scale: 1;
         filter: brightness(30%);
+    }
+
+.OpacitySlider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 6px;
+    margin: 12px 0;
+    background: color-mix(in srgb, var(--activecolor) 35%, transparent);
+    border-radius: 256px;
+}
+
+.OpacitySlider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    box-sizing: border-box;
+    height: 30px;
+    width: 30px;
+    background: var(--activecolor);
+    border-radius: 50%;
+    border-top: 1px solid rgba(255, 255, 255, 0.5);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.5);
+    cursor: w-resize;
+    transition: scale 300ms cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.OpacitySlider:active::-webkit-slider-thumb {
+    filter: brightness(0.5);
+    scale: 1.3;
+}
+
+    .OpacitySlider .bar:active {
+        filter: brightness(0.5)
     }
 
 </style>
