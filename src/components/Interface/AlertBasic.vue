@@ -1,13 +1,17 @@
 <script setup>
+import { ref } from 'vue'
+import { vDraggable } from '@neodrag/vue';
+
 defineProps({
     title: String,
     description: String
 })
 const emit = defineEmits(['close'])
+
 </script>
 
 <template>
-    <div class="AlertBasic">
+    <div v-draggable="{ threshold: { delay: 200 } }" class="AlertBasic" :style="{ translate: `${x}px ${y}px`, touchAction: 'none' }" @pointermove="drag">
         <h1>{{ title }}</h1>
         <p>{{ description }}</p>
         <br>
@@ -60,11 +64,13 @@ transition:
         margin: 0;
         font-size: medium;
         font-weight: 900;
+        font-family: Inter;
     }
     p {
         color: white;
         overflow-wrap: break-word;
     white-space: normal;
+    
     }
 
     button {
@@ -75,6 +81,7 @@ transition:
         border-radius: 256px;
         font-weight: 700;
         color: white;
+        font-family: Inter;
 
     }
 
