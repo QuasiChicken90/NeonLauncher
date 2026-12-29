@@ -84,7 +84,7 @@ async function checks() {
       <AlertBasic
         v-if="showAlert"
         title="Error"
-        description="Make sure you're logged in and have selected an instance"
+        description="Make sure you're logged in and have selected an instance in Library"
         @close="showAlert = false"
     />
 
